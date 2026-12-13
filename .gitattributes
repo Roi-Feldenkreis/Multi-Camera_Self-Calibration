@@ -1,0 +1,5 @@
+# Per-run copies of Svoboda's gocal.m (and a print.m shim), written by
+# monte_carlo_agent.py for the MATLAB-vs-Python Monte Carlo comparison.
+# They are experiment records, not project code: marked as generated so
+# GitHub leaves them out of the repository's language statistics.
+TestSystem/monte_carlo_results/** linguist-generated=true
