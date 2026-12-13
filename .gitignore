@@ -15,7 +15,12 @@ config_paths_before_*.txt
 /_*.bat
 /_*.txt
 
- GUI exe build (PyInstaller)
+# GUI exe build (PyInstaller)
 /build/
 /dist/
-/build_log.txtcalibration_log.txt
+/build_log.txt
+
+# GUI run outputs: per-run console log and the saved-run history in each experiment folder
+calibration_log.txt
+points_log.txt
+runs/

@@ -15,6 +15,69 @@ The project combines two methods:
 The original MATLAB MultiCamSelfCal and the Caltech camera-calibration toolbox are ported to
 Python, and the multimedia model is built into the reconstruction and the bundle adjustment.
 
+## Installation
+
+Everything runs on Windows (developed on Windows 11); the code itself is plain Python.
+
+**What to download**
+
+| What | Where | Why |
+|---|---|---|
+| Miniconda (or Anaconda) | [docs.anaconda.com/miniconda](https://docs.anaconda.com/miniconda/) | Gives Python and the `conda` command for a separate environment |
+| Git (optional) | [git-scm.com](https://git-scm.com/downloads) | To clone the project; without it use **Code › Download ZIP** on GitHub |
+| This project | `git clone https://github.com/Roi-Feldenkreis/Multi-Camera_Self-Calibration.git` | The pipeline and the GUI |
+
+Python itself is installed by the next step; the project needs **Python 3.12 or newer**.
+
+**Set up the environment** (Anaconda Prompt or Anaconda PowerShell Prompt, in the project folder):
+
+```
+conda create -n calibgui python=3.12 -y
+conda activate calibgui
+pip install -r requirements.txt
+```
+
+This installs NumPy 1.26, SciPy, Matplotlib, OpenCV, Pillow and PySide6 (for the GUI), at the
+versions the pipeline is tested with. Use a new environment as above, not Anaconda's `base`:
+there, pip cannot replace conda's packages and Anaconda's own Qt clashes with PySide6
+(`DLL load failed while importing QtWidgets`). NumPy must stay on 1.x; NumPy 2 breaks the
+projective reconstruction.
+
+Check the installation:
+
+```
+python -c "import numpy, scipy, cv2, PySide6; print('ok', numpy.__version__)"
+```
+
+Every later session starts with `conda activate calibgui`.
+
+## Using the GUI (CalibGUI)
+
+CalibGUI puts the whole calibration in one window: finding the LED in the images, writing the
+config, running `GoCal_derefract.py` and reading the results, including an interactive 3D view
+of the calibrated rig and a history of every run.
+
+```
+conda activate calibgui
+python CalibGUI.py
+```
+
+To get a stand-alone `CalibGUI.exe` that runs without Python, run `.\build_exe.bat` in the same
+prompt (in PowerShell the `.\` is needed). The program is then in `dist\CalibGUI\CalibGUI.exe`;
+keep the whole `dist\CalibGUI` folder together, and rebuild after changing pipeline code.
+
+| Tab | What it does |
+|---|---|
+| **Points** | Finds the LED in every frame of every camera (one image folder per camera) and writes `IdMat.dat`, `points.dat`, `Res.dat`, with a live detection preview and sanity checks |
+| **Config** | Creates or edits `multicamselfcal.cfg` in a form or as text, and checks it against the data in the folder |
+| **Calibration** | Runs `GoCal_derefract.py` on the experiment folder, with a live log |
+| **Results** | Verdict, reprojection error, misfit, line-of-sight check, figures, 3D view, saved runs and run comparison |
+
+A real calibration is two runs: an **in-air** recording that estimates lens distortion
+(RadialBA), then the **water** recording through the glass that reads it.
+The full step-by-step guide, with screenshots and troubleshooting, is in
+[Documentation/CalibGUI_Guide.md](Documentation/CalibGUI_Guide.md).
+
 ## How it works
 
 1. **Input**: per-camera 2-D point observations (`Points.dat`, `IdMat.dat`, `Res.dat`) and a
@@ -37,11 +100,9 @@ Python, and the multimedia model is built into the reconstruction and the bundle
 
 Without a `[Multimedia]` section the refraction steps are skipped and the classic Svoboda pipeline runs.
 
-## Quick start
+## Running the pipeline from the command line
 
-```
-pip install -r requirements.txt
-```
+The GUI does all of this for you. Without it (environment as in Installation):
 
 1. Point `config_paths.txt` at a dataset:
    ```
@@ -95,6 +156,8 @@ and compares two runs.
 | Path | Contents |
 |---|---|
 | `GoCal_derefract.py` | Main pipeline entry point |
+| `CalibGUI.py`, `calibgui/` | The GUI: start with `python CalibGUI.py` |
+| `CalibGUI.spec`, `build_exe.bat` | Build recipe for `CalibGUI.exe` (PyInstaller) |
 | `seed_gatekeeper.py` | Seed chirality/geometry gatekeeper (imported by the pipeline) |
 | `config_paths.txt` | Which dataset the pipeline runs on |
 | `CommonCfgAndIO/` | Config loading and I/O (`CalibrationSystem`) |
@@ -128,12 +191,6 @@ and compares two runs.
 
 ## Scripts
 
-Run everything from the project root, e.g.
-`python scripts\data_generation\generate_refracted_caldata.py TestSystem\base\caldata_flipped_step2 TestSystem\base\caldata_refracted_step3`.
-The experiment `.bat` files `cd` to the project root themselves.
-
-## Scripts
-
 Run from the project root, for example
 `python scripts\data_generation\generate_refracted_caldata.py TestSystem\base\caldata_flipped_step2 TestSystem\base\caldata_refracted_step3`.
 The `.bat` files in `scripts/experiments/` reproduce the experiment series; each one `cd`s to
@@ -142,8 +199,8 @@ its log to `logs/<group>/` (not tracked by git).
 
 ## Requirements
 
-Python 3.11 with NumPy, SciPy, Matplotlib, OpenCV, Pillow and scikit-image
-(`requirements.txt`). Developed on Windows 11 / Anaconda.
+Python 3.12 or newer with NumPy 1.26, SciPy, Matplotlib, OpenCV, Pillow and PySide6, pinned in
+`requirements.txt` (see Installation). Developed on Windows 11 / Anaconda.
 
 ## References
 

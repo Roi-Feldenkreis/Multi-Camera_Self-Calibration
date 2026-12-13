@@ -1,16 +1,21 @@
 # Requires Python 3.12 or newer
 # (the code uses f-string syntax that Python 3.11 rejects).
 #
-# Versions match the working Anaconda environment (Python 3.12.7).
-# numpy must stay on 1.x: newer numpy 2.x / scipy 1.18 break depth_estimation.py.
+# Install into a NEW environment, not into Anaconda's "base":
+#     conda create -n calibgui python=3.12 -y
+#     conda activate calibgui
+#     pip install -r requirements.txt
+# (In an environment where conda already installed numpy/scipy, pip cannot
+#  replace them, and Anaconda's own Qt clashes with PySide6.)
 #
-# Anaconda users: these packages are usually installed by conda already.
-# Do NOT run "pip install -r requirements.txt" in a conda environment;
-# pip cannot replace conda-installed packages. Use it for a plain Python venv.
+# numpy must stay on 1.x: numpy 2.x breaks MartinecPajdla/depth_estimation.py.
 numpy==1.26.4
 scipy==1.16.0
 matplotlib==3.9.2
-# OpenCV is used only by FindingPoints/. 4.11 is the newest pip build that
-# allows numpy 1.x (4.12 on pip requires numpy 2). Conda's OpenCV 4.12 works too.
+# OpenCV is used only by point finding. 4.11 is the newest pip build that
+# allows numpy 1.x (4.12 on pip requires numpy 2).
 opencv-python==4.11.0.86
 Pillow==10.4.0
+# The GUI (CalibGUI). PyInstaller, needed only to build the .exe, is
+# installed by build_exe.bat.
+PySide6-Essentials==6.12.0
