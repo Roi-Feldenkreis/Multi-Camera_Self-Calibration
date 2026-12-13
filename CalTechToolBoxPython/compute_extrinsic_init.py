@@ -123,7 +123,12 @@ def compute_extrinsic_init(x_kk, X_kk, fc=None, cc=None, kc=None, alpha_c=0.0):
         _, _, Vsvd = np.linalg.svd(J.T @ J)
         v12 = Vsvd[-1]                 # (12,) — last row of Vt
 
-        RR = v12[:9].reshape(3, 3)
+        # MATLAB: RR = reshape(V(1:9,12),3,3) is COLUMN-major. Columns [1 4 7] of J
+        # multiply (X, Y, Z) for the FIRST ROW of R, so v[0], v[3], v[6] = r11, r12, r13.
+        # The earlier row-major reshape returned R' (the transpose): the pose refinement
+        # then settled in the depth-reversed (Necker) minimum with the points BEHIND the
+        # camera, and the joint optimisation drove fc and kc to infinity.
+        RR = v12[:9].reshape(3, 3, order='F')
         if np.linalg.det(RR) < 0:
             v12 = -v12
             RR  = -RR

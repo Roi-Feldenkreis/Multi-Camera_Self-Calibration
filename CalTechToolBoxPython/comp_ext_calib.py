@@ -61,7 +61,12 @@ def comp_ext_calib(x_list, X_list, fc, cc, kc=None, alpha_c=0.0,
     # Fallback linear initialiser if none provided
     # (mirrors compute_extrinsic_init from the CalTech toolbox)
     if compute_extrinsic_init_fn is None:
-        compute_extrinsic_init_fn = _default_extrinsic_init
+        # Default: the full Caltech initialiser, which handles planar AND general
+        # 3-D point sets (as compute_extrinsic_init.m does). The earlier default was
+        # a planar homography (Z = 0) only; applied to the non-planar clouds that
+        # goradf passes in, it started every pose in a wrong (depth-reversed)
+        # minimum, and the calibration then diverged (fc, kc -> infinity).
+        compute_extrinsic_init_fn = _full_extrinsic_init
 
     for kk in range(n_ima):
         x_kk = x_list[kk]
@@ -144,6 +149,13 @@ def comp_ext_calib(x_list, X_list, fc, cc, kc=None, alpha_c=0.0,
 # In the full CalTech toolbox this is compute_extrinsic_init.m
 # This version handles planar targets (Z=0) via a homography.
 # ------------------------------------------------------------------ #
+def _full_extrinsic_init(x_kk, X_kk, fc, cc, kc, alpha_c):
+    """Planar / non-planar linear pose initialisation (compute_extrinsic_init)."""
+    from CalTechToolBoxPython.compute_extrinsic_init import compute_extrinsic_init
+    om, T, _ = compute_extrinsic_init(x_kk, X_kk, fc, cc, kc, alpha_c)
+    return np.asarray(om, float).ravel(), np.asarray(T, float).ravel()
+
+
 def _default_extrinsic_init(x_kk, X_kk, fc, cc, kc, alpha_c):
     """
     Linear pose initialisation for a planar calibration target (Z=0).

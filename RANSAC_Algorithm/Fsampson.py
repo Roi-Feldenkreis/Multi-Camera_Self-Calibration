@@ -27,15 +27,17 @@ def fsampson(F, u):
     u1 = u[0:3, :]  # 3xN - Points in first image
     u2 = u[3:6, :]  # 3xN - Points in second image
 
-    Fu1  = F   @ u1   # 3xN : F * u1
-    FTu1 = F.T @ u1   # 3xN : F' * u1  (NOTE: uses u1, matching MATLAB)
+    Fu1  = F   @ u1   # 3xN : F * u1   (epipolar line of u1 in image 2)
+    FTu2 = F.T @ u2   # 3xN : F' * u2  (epipolar line of u2 in image 1)
+    # Sampson distance (Hartley & Zisserman eq. 11.9): the second term uses F'*u2.
+    # The earlier F'*u1 is not the Sampson distance.
 
     # Numerator: (u2' * F * u1)^2  ->  shape (N,)
     numerator = np.sum(u2 * Fu1, axis=0) ** 2
 
     # Denominator: sum of squares of first 2 rows of Fu1 and FTu1  ->  shape (N,)
     denominator = (np.sum(Fu1[:2, :]  ** 2, axis=0) +
-                   np.sum(FTu1[:2, :] ** 2, axis=0))
+                   np.sum(FTu2[:2, :] ** 2, axis=0))
 
     errs = numerator / denominator
 

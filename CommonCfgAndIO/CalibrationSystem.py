@@ -73,6 +73,10 @@ class CalibrationConfig:
     num_cameras_fill: int = 4
     do_bundle_adjustment: bool = True
     undo_radial: bool = False
+    selfcal_radial: bool = False  # pinhole pipeline: estimate lens distortion between global iterations; opt-in
+    selfcal_radial_method: str = 'ba'   # 'ba' = joint projective BA with radial distortion; 'goradf' = MATLAB per-camera Caltech fit
+    selfcal_radial_terms: int = 2       # radial terms for 'ba': 1 = k1, 2 = k1 + k2
+    selfcal_radial_centre: bool = True  # 'ba': also estimate the distortion centre
     min_points_value: int = 30
     n_tuples: int = 3
     square_pixels: bool = True
@@ -192,6 +196,24 @@ class CalibrationConfig:
     # Line of sight as a WEAK constraint in the final stages (both modes): the measured
     # distances with this uncertainty in mm; 0 = off (check only, previous behaviour).
     los_sigma_final_mm: float = 0.0
+    # Lens distortion from a separate IN-AIR self-calibration (pinhole run with
+    # Selfcal-Radial: 1): folder holding its {basename}{N}.selfcal.rad files. The
+    # observations are undistorted with them at load; '' = off.
+    lens_distortion_from: str = ''
+    # Handover-Complete-Frac: share of all particles the handover must place before an
+    # iteration may stop the run (0 = rule off). A wrong solution (rig shifted along the
+    # line of sight) leaves 2-5 % of the particles unplaceable.
+    handover_complete_frac: float = 0.99
+    # LOS-Tolerance-Mm: accepted |recovered - measured| camera-glass line-of-sight
+    # distance per camera (mm). Wrong solutions sit 13-20 mm off, genuine ones within
+    # ~5 mm. Raise it if the hand measurement is poorer than ~±5 mm.
+    los_tolerance_mm: float = 10.0
+    # Seed-Radius-Schedule: multipliers of Seed-Max-Radius for successive main
+    # iterations (repeats). [1.0] = fixed radius (old behaviour).
+    seed_radius_schedule: List[float] = field(default_factory=lambda: [1.0, 1.0, 1.0, 1.5, 1.75])
+    # Seed-Twin-Repair: a seed whose metric upgrade picked the facing-away mirror twin
+    # is reflected back (exact for a pinhole reconstruction) instead of discarded.
+    seed_twin_repair: bool = True
 
     @property
     def use_multimedia(self) -> bool:
@@ -370,6 +392,10 @@ class CalibrationSystem:
             num_cameras_fill=get_int('Calibration', 'Num-Cameras-Fill', 4),
             do_bundle_adjustment=get_bool('Calibration', 'Do-Bundle-Adjustment', True),
             undo_radial=get_bool('Calibration', 'Undo-Radial', False),
+            selfcal_radial=get_bool('Calibration', 'Selfcal-Radial', False),
+            selfcal_radial_method=get_str('Calibration', 'Selfcal-Radial-Method', 'ba').strip().lower(),
+            selfcal_radial_terms=get_int('Calibration', 'Selfcal-Radial-Terms', 2),
+            selfcal_radial_centre=get_bool('Calibration', 'Selfcal-Radial-Centre', True),
             min_points_value=get_int('Calibration', 'Min-Points-Value', 30),
             n_tuples=get_int('Calibration', 'N-Tuples', 3),
             square_pixels=get_bool('Calibration', 'Square-Pixels', True),
@@ -416,6 +442,11 @@ class CalibrationSystem:
             config.focal_start_px = mm['focal_start_px']
             config.pp_prior_sigma_px = mm['pp_prior_sigma_px']
             config.los_sigma_final_mm = mm['los_sigma_final_mm']
+            config.lens_distortion_from = mm['lens_distortion_from']
+            config.handover_complete_frac = mm['handover_complete_frac']
+            config.los_tolerance_mm = mm['los_tolerance_mm']
+            config.seed_radius_schedule = mm['seed_radius_schedule']
+            config.seed_twin_repair = mm['seed_twin_repair']
             if config.use_multimedia:
                 logger.info(
                     f"Multimedia geometry ENABLED: "
@@ -619,6 +650,12 @@ class CalibrationSystem:
             focal_start_px = max(0.0, get_float('Focal-Start-Px', 0.0)),
             pp_prior_sigma_px = max(0.1, get_float('PP-Prior-Sigma-Px', 8.0)),
             los_sigma_final_mm = max(0.0, get_float('LOS-Sigma-Final-Mm', 0.0)),
+            lens_distortion_from = parser.get('Multimedia', 'Lens-Distortion-From', fallback='').strip(),
+            handover_complete_frac = min(1.0, max(0.0, get_float('Handover-Complete-Frac', 0.99))),
+            los_tolerance_mm = max(0.1, get_float('LOS-Tolerance-Mm', 10.0)),
+            seed_radius_schedule = ([max(0.1, float(v)) for v in parser.get('Multimedia', 'Seed-Radius-Schedule',
+                                     fallback='1.0, 1.0, 1.0, 1.5, 1.75').replace(',', ' ').split()] or [1.0]),
+            seed_twin_repair = parser.get('Multimedia', 'Seed-Twin-Repair', fallback='1').strip().lower() in ('1', 'true', 'yes', 'on'),
             ba_all_particles = parser.get('Multimedia', 'BA-All-Particles', fallback='0').strip().lower() in ('1', 'true', 'yes', 'on'),
         )
 

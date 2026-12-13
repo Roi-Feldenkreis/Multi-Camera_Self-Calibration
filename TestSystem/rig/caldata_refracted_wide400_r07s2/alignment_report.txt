@@ -5,17 +5,17 @@ Ground truth source : JSON file
 Ground truth unit   : mm
 Similarity transform applied (Procrustes)
   Scale factor : 1.000002
-  RMS error before alignment : 524.5148
-  RMS error after  alignment : 0.0200  [mm]
+  RMS error before alignment : 563.3462
+  RMS error after  alignment : 0.0363  [mm]
 
 Per-camera position error (after alignment):
   Camera            Error
   ------------------------
-  Cam 1            0.0040  [mm]
-  Cam 2            0.0232  [mm]
-  Cam 3            0.0287  [mm]
-  Cam 4            0.0147  [mm]
+  Cam 1            0.0240  [mm]
+  Cam 2            0.0399  [mm]
+  Cam 3            0.0427  [mm]
+  Cam 4            0.0356  [mm]
   ------------------------
-  Mean             0.0176  [mm]
-  Max              0.0287  [mm]
+  Mean             0.0355  [mm]
+  Max              0.0427  [mm]
 ============================================================

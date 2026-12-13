@@ -390,6 +390,13 @@ def run_alignment(in_result: Dict, config, data_path: Optional[str] = None) -> D
         if os.path.exists(candidate):
             gt_path = candidate
 
+    if not os.path.exists(gt_path):
+        # Align-Existing names no ground-truth file (e.g. the legacy MATLAB flag
+        # 'Align-Existing: 1' in the Strawlab configs): skip the comparison
+        # instead of aborting the calibration run.
+        print(f'\nAlignment to ground truth skipped: file not found ({config.align_existing})')
+        return {}
+
     print(f'\nAlignment to ground truth: {gt_path}')
 
     # Load ground truth

@@ -176,6 +176,12 @@ def visualize_distortions(nx, ny, fc, cc, kc, alpha_c=0.0,
         print(f"Saved: {save_path}_complete.png")
         print(f"Saved: {save_path}_tangential.png")
         print(f"Saved: {save_path}_radial.png")
+        # Saved to disk: close the figures instead of showing them. goradf calls this
+        # for every camera in every global iteration; plt.show() would block the
+        # calibration run on an interactive backend and leave the figures open.
+        for _f in (fig1, fig2, fig3):
+            plt.close(_f)
+        return fig1, fig2, fig3
 
     plt.show()
     return fig1, fig2, fig3

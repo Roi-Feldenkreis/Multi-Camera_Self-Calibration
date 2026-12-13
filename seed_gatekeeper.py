@@ -279,6 +279,35 @@ def is_facing_away_mirror(cameras, pts_xyz, cyclic_order, min_frac=FRONT_FACING_
     return all(np.isfinite(f) and f <= 1.0 - min_frac for f in fr)
 
 
+def pinhole_twin_repair(Pe, Xe, Ce):
+    """Seed-stage twin repair for a metric PINHOLE reconstruction (euclidize output).
+
+    euclidize makes every point's depth positive per camera, so a reconstruction
+    whose upgrade picked the mirrored (det -1) world shows up as camera matrices with
+    det(Pe_k[:, :3]) < 0 for EVERY camera - the facing-away mirror twin of
+    mirror_twin(), in pinhole form. Reflecting the world, X -> T X, Ce -> T Ce,
+    Pe -> Pe T (T = diag(-1, 1, 1, 1)), leaves every image point unchanged
+    (Pe T T X = Pe X) and flips each determinant, so the cameras become proper and
+    face the particles. Partial cases (mixed signs) are broken reconstructions and
+    are left alone.
+
+    Returns (Pe, Xe, Ce, Re, repaired). Re is re-derived exactly as in euclidize (RQ
+    of each camera matrix); when not repaired the inputs are returned and Re is None.
+    """
+    Pe = np.asarray(Pe, float)
+    K = Pe.shape[0] // 3
+    dets = [np.linalg.det(Pe[3 * k:3 * k + 3, :3]) for k in range(K)]
+    if not dets or not all(np.isfinite(d) and d < 0 for d in dets):
+        return Pe, Xe, Ce, None, False
+    from CoreFunctions.RQ_decomposition import rq
+    T = np.diag([-1.0, 1.0, 1.0, 1.0])
+    Pe2 = Pe @ T
+    Xe2 = T @ np.asarray(Xe, float)
+    Ce2 = T @ np.asarray(Ce, float)
+    Re2 = np.vstack([rq(Pe2[3 * k:3 * k + 3, :3])[1] for k in range(K)])
+    return Pe2, Xe2, Ce2, Re2, True
+
+
 def mirror_twin(cameras, pts_xyz):
     """Exact twin of a solution: reflect cameras and points through the vertical
     plane x = mean(points x), and turn each camera to face the other way:

@@ -1,6 +1,7 @@
 import os
 import json
 import numpy as np
+from pathlib import Path
 from copy import deepcopy
 
 # Import calibration modules
@@ -19,6 +20,8 @@ from OutputFunctions.alignment_plot import run_alignment
 from CommonCfgAndIO.CalibrationSystem import CalibrationSystem, build_camera_params
 
 from RadialDistortions.Undo_Radial import undoradial
+from CalTechToolBoxPython.goradf import goradf
+from CoreFunctions.RadialBA import radial_bundle_adjustment
 
 # Multimedia modules — guarded so the file loads normally when not installed
 from Multimedia.Multimedia_lut import MultiCameraLUT
@@ -159,6 +162,11 @@ def main():
     system = CalibrationSystem()
     config = system.load_config_from_file('config_paths.txt')
     data = system.load_data(config)
+    # Handover-Complete-Frac: share of all particles the handover must place before an
+    # iteration may stop the run (0 = rule off). LOS-Tolerance-Mm: accepted camera-glass
+    # line-of-sight deviation per camera.
+    _ho_need = float(getattr(config, 'handover_complete_frac', 0.99) or 0.0)
+    _los_tol = float(getattr(config, 'los_tolerance_mm', 10.0) or 10.0)
 
     # === DEREFRACT EDIT 6 — propagate loaded .rad intrinsics onto config ===
     # build_camera_params() reads config.camera_parameters, but load_data attaches
@@ -190,6 +198,30 @@ def main():
               + ", principal point at the image centre, distortion assumed zero; freed in the final stages)"
               + (" - .rad kept for comparison in the log only" if _rad_reference else ""))
     INT_RADIAL_PARAM = data.INT_CAM_PARAMS
+
+    # Lens distortion from a separate IN-AIR self-calibration (Lens-Distortion-From):
+    # {basename}{N}.selfcal.rad written by a pinhole run with Selfcal-Radial: 1. Used
+    # ONLY to undistort the observations; it replaces any .rad distortion, never the
+    # .rad focal length / principal point. Refraction must not be in that recording:
+    # a flat interface bends rays radially and would be mistaken for lens distortion.
+    _ext_dist = {}
+    _ldf = str(getattr(config, 'lens_distortion_from', '') or '').strip()
+    if _ldf:
+        _ldf_dir = _ldf if os.path.isabs(_ldf) else os.path.join(config.data_path, _ldf)
+        for _ci, _cid in enumerate(config.cameras_2_use):
+            _fp = os.path.join(_ldf_dir, f"{config.basename}{_cid}.selfcal.rad")
+            if not os.path.exists(_fp):
+                raise FileNotFoundError(f"Lens-Distortion-From: {_fp} not found")
+            _pr = system._load_rad_file(Path(_fp))
+            _Kd = np.array([[_pr['K11'], _pr.get('K12', 0.0), _pr['K13']],
+                            [0.0, _pr['K22'], _pr['K23']], [0.0, 0.0, 1.0]])
+            _kd = np.zeros(5)
+            for _q in range(4):
+                _kd[_q] = _pr.get(f'kc{_q+1}', 0.0)
+            _ext_dist[_ci] = (_Kd, _kd)
+        print(f"[distortion] Lens-Distortion-From {_ldf_dir}: "
+              + "; ".join(f"cam{config.cameras_2_use[i]} kc={np.round(k[:2], 5).tolist()} "
+                          f"centre=({K[0,2]:.1f},{K[1,2]:.1f})" for i, (K, k) in _ext_dist.items()))
 
     # Multimedia setup — mm is None when [Multimedia] section is absent from .cfg
     if config.use_multimedia:
@@ -305,6 +337,19 @@ def main():
         (or a1/a2) — or by the legacy Undo-Radial flag.
         Coefficients: Caltech/Bouguet kc = [k1, k2, p1, p2, k3], normalised coords."""
         Ws = data_.Ws.copy()
+        if _ext_dist:
+            # distortion from the in-air self-calibration replaces any .rad distortion
+            for i in range(n_cams):
+                _Kd, _kd = _ext_dist[i]
+                Ws[3*i:3*i+3, :] = undoradial(data_.Ws[3*i:3*i+3, :], _Kd, _kd)
+                if INT_RADIAL_PARAM and mm is not None:          # keep the A/D correction
+                    raw = data_.camera_parameters[i].get('raw_params', {})
+                    a1 = float(raw.get('a1', 0.0)); a2 = float(raw.get('a2', 0.0))
+                    if abs(a1) > 1e-10 or abs(a2) > 1e-10:
+                        x_row = Ws[3*i, :].copy(); y_row = Ws[3*i+1, :]
+                        Ws[3*i, :] = (1.0 + a1) * x_row + a2 * y_row
+            return Ws, ("[distortion] observations undistorted with the in-air self-calibration "
+                        "(Lens-Distortion-From); .rad distortion, if any, NOT used")
         if not INT_RADIAL_PARAM:
             return Ws, "[distortion] no .rad intrinsics loaded - observations used as measured"
         done = []
@@ -397,6 +442,10 @@ def main():
             extra['cam_los_weight'] = (0.5 / _los_sigma_final) ** 2
         return extra
     _Ws_obs = None                       # corrected observations (computed once)
+    _selfcal_rad = {}                    # PINHOLE pipeline only: camera index -> (K, kc) estimated by goradf
+    _selfcal_accepted = {}               # ... the distortion of the last ACCEPTED iteration
+    _selfcal_fresh = False               # True while a new, not yet proven estimate is being tried
+    _selfcal_ran = False                 # goradf produced at least one estimate in this run
 
     # ---- Seed-Max-Radius (stage-1 test of the wide-coverage seed problem) ------
     # Keep only particles seen within R px of the image centre in EVERY camera that
@@ -404,6 +453,35 @@ def main():
     # indices are unchanged, so the ground-truth comparison needs no remapping.
     _rmax = float(getattr(config, 'seed_max_radius', 0.0) or 0.0)
     _Ws_full_raw, _idm_full, _Ws_obs_full = None, None, None   # unfiltered data (stage 2)
+    # Seed-Radius-Schedule (multimedia only): main iteration i uses
+    # Seed-Max-Radius x schedule[i mod len]. The right radius depends on the rig: too
+    # central a seed has too little depth for a stable metric upgrade, too wide a seed
+    # suffers edge refraction; wrong results at any radius are rejected by the
+    # gatekeeper / LOS / front-facing / handover checks. [1.0] = fixed radius.
+    _r_sched = [float(v) for v in (getattr(config, 'seed_radius_schedule', None) or [1.0])] or [1.0]
+    _data_full = None                    # unfiltered copy, re-filtered when the radius changes
+    _r_cur = None                        # radius (px) of the current filtered data
+    _rworst_full = None                  # per particle: worst image radius over the cameras that see it
+
+    def _seed_radius_filter(src, r_px):
+        """Copy of `src` keeping only particles seen within r_px of the image centre in
+        every camera that sees them (the rest marked unobserved). Frame indices unchanged."""
+        out = deepcopy(src)
+        _drop = ~(np.isfinite(_rworst_full) & (_rworst_full <= r_px))
+        out.Ws = np.asarray(out.Ws, float).copy()
+        out.Ws[:, _drop] = np.nan
+        out.id_matrix = np.asarray(out.id_matrix).copy()
+        out.id_matrix[:, _drop] = 0
+        _n = int((~_drop).sum())
+        _all_p = bool(getattr(config, 'ba_all_particles', False))
+        print(f"[seed-radius] keeping {_n} of {_drop.size} particles seen within "
+              f"{r_px:g} px of the image centre in every camera "
+              + ("for the SEED; the bundle adjustment gets all particles" if _all_p
+                 else "(applies to the whole run)"))
+        if _n < 40:
+            print("[seed-radius] WARNING: fewer than 40 particles left - the seed will be weak")
+        return out
+
     if _rmax > 0:
         _Ws_full_raw = np.asarray(data.Ws, float).copy()
         _idm_full = np.asarray(data.id_matrix).copy()
@@ -414,21 +492,17 @@ def main():
             _rad = np.vstack([np.hypot(data.Ws[3 * k] - _ppr[k, 0], data.Ws[3 * k + 1] - _ppr[k, 1])
                               for k in range(_Kr)])
             _rad[~_seen] = np.nan
-            _rworst = np.nanmax(_rad, axis=0)
-        _drop = ~(np.isfinite(_rworst) & (_rworst <= _rmax))
-        data.Ws = data.Ws.astype(float)
-        data.Ws[:, _drop] = np.nan
-        data.id_matrix = np.asarray(data.id_matrix).copy()
-        data.id_matrix[:, _drop] = 0
-        _all_p = bool(getattr(config, 'ba_all_particles', False))
-        print(f"[seed-radius] keeping {int((~_drop).sum())} of {_drop.size} particles seen within "
-              f"{_rmax:g} px of the image centre in every camera "
-              + ("for the SEED; the bundle adjustment gets all particles" if _all_p
-                 else "(applies to the whole run)"))
-        if _all_p and getattr(config, 'ba_mode', 'alternate') != 'camera-then-joint':
+            _rworst_full = np.nanmax(_rad, axis=0)
+        _data_full = deepcopy(data)
+        if mm is None:
+            _r_sched = [1.0]             # pinhole path: no refraction, no schedule
+        if len(_r_sched) > 1:
+            print("[seed-radius] schedule over main iterations: "
+                  + ", ".join(f"{_rmax * m:g} px" for m in _r_sched) + " (then repeats)")
+        _r_cur = _rmax * _r_sched[0]
+        data = _seed_radius_filter(_data_full, _r_cur)
+        if bool(getattr(config, 'ba_all_particles', False)) and getattr(config, 'ba_mode', 'alternate') != 'camera-then-joint':
             print("[seed-radius] NOTE: BA-All-Particles only acts in BA-Mode = camera-then-joint")
-        if int((~_drop).sum()) < 40:
-            print("[seed-radius] WARNING: fewer than 40 particles left - the seed will be weak")
 
     ###########################################################################
     # Main global cycle begins
@@ -437,6 +511,16 @@ def main():
     while selfcal['iterate'] and selfcal['count'] < config.global_iteration_max:
 
         _t_iter = _time.perf_counter()               # start of this global iteration
+
+        # Seed-Radius-Schedule: re-filter the data when this iteration's radius differs
+        if _data_full is not None:
+            _r_it = _rmax * _r_sched[selfcal['count'] % len(_r_sched)]
+            if _r_it != _r_cur:
+                print(f"[seed-radius] main iteration {selfcal['count']}: seed radius {_r_it:g} px "
+                      f"(x{_r_it / _rmax:g} of Seed-Max-Radius)")
+                data = _seed_radius_filter(_data_full, _r_it)
+                _r_cur = _r_it
+                _Ws_obs = None           # corrected observations follow the filtered data
 
         # Create working copy of data
         linear = deepcopy(data)
@@ -481,6 +565,15 @@ def main():
             _Ws_obs, _dist_report = _correct_observations(data, CAMS)
             print(_dist_report)
         linear.Ws = _Ws_obs.copy() - np.tile(principal_point, (1, FRAMES))
+        if mm is None and _selfcal_rad:
+            # STANDARD (pinhole) pipeline, as MATLAB gocal: undo the lens distortion
+            # that goradf estimated after the previous global iteration. Never
+            # reached with [Multimedia] (_selfcal_rad stays empty there).
+            _Wu = _Ws_obs.copy()
+            for _i, (_Ki, _kci) in _selfcal_rad.items():
+                _obs = np.asarray(data.id_matrix)[_i, :] > 0
+                _Wu[3*_i:3*_i+3, _obs] = undoradial(data.Ws[3*_i:3*_i+3, _obs], _Ki, _kci)
+            linear.Ws = _Wu - np.tile(principal_point, (1, FRAMES))
 
         #######################################################################
         # Detection of outliers - RANSAC is pairwise applied
@@ -567,6 +660,14 @@ def main():
             Rmat = P @ X
             Lambda = Rmat[2::3, :]
             Pe_, Xe_, Ce_, Re_ = euclidize(Rmat, Lambda, P, X, config)
+            if mm is not None and bool(getattr(config, 'seed_twin_repair', True)):
+                # facing-away mirror twin (every camera det < 0): reflect it back - exact,
+                # the images are unchanged; the gatekeeper then judges the repaired seed
+                from seed_gatekeeper import pinhole_twin_repair
+                _Pt, _Xt, _Ct, _Rt, _rep = pinhole_twin_repair(Pe_, Xe_, Ce_)
+                if _rep:
+                    Pe_, Xe_, Ce_, Re_ = _Pt, _Xt, _Ct, _Rt
+                    print("  [seed] facing-away mirror twin -> reflected to its exact correct-handed twin")
             res = {'Pe': Pe_, 'Xe': Xe_, 'Ce': Ce_, 'Re': Re_}
             if mm is not None:
                 _cc = (Ce_[:3, :] / Ce_[3:4, :]).T
@@ -881,6 +982,11 @@ def main():
         _mm_rms_after = float('nan')   # in-situ reprojection metric (px) for selection
         _mm_misfit = float('nan')      # in-situ camera-distance misfit (mm) — primary selection metric
         _n_failed_last = 0                   # failed rays of this iteration's final BA
+        # Handover status of this iteration: None = not applicable (no BA-All-Particles),
+        # False = requested but the outer particles never entered the bundle adjustment
+        # (skipped, failed or reverted), True = at least one handover round was accepted.
+        _handover_ok = None
+        _ho_frac = None                    # share of all particles placed by the handover (None = no handover)
         if mm is not None and seed_ok:
             import warnings as _warnings
             _ba_mode = getattr(config, 'ba_mode', 'alternate')
@@ -990,6 +1096,9 @@ def main():
             # that still do not fit (> 5 px or a failed ray), and run a second joint
             # BA on everything. Any failure restores the central-particle state.
             _do_handover = False
+            if (_ba_mode == 'camera-then-joint' and _Ws_full_raw is not None
+                    and bool(getattr(config, 'ba_all_particles', False))):
+                _handover_ok = False
             if (_ba_mode == 'camera-then-joint' and not _skip_joint and _Ws_full_raw is not None
                     and bool(getattr(config, 'ba_all_particles', False))):
                 from seed_gatekeeper import front_facing_check
@@ -1037,92 +1146,135 @@ def main():
                     # the outer particles, yet brought the tilt to 2.4 deg - cameras good
                     # enough to place more of them in a second round.
                     _MAX_ROUNDS = 3
-                    for _round in range(1, _MAX_ROUNDS + 1):
-                        _idx_cur = np.asarray(inliers['idx'], int)
-                        _n_new = int(np.setdiff1d(_idx_all, _idx_cur).size)
-                        if _n_new == 0:
-                            break
-                        _before = (deepcopy(cam), deepcopy(inliers), in_result['Xe'].copy(),
-                                   deepcopy(cameras_mm), info_mm_ba)
-                        # initial cloud: particles in use keep their positions; the others get
-                        # a straight-line intersection of their rays from the current cameras
-                        _col_cur = {int(f): c for c, f in enumerate(_idx_cur)}
-                        _Xs = in_result['Xe'][:3, :] / in_result['Xe'][3:4, :]
-                        _idx_try = _idx_all.copy()
-                        _Xa = np.ones((4, _idx_try.size))
-                        for _c, _f in enumerate(_idx_try):
-                            if int(_f) in _col_cur:
-                                _Xa[:3, _c] = _Xs[:, _col_cur[int(_f)]]
-                                continue
-                            _A = np.zeros((3, 3)); _b = np.zeros(3)
-                            for _k, _cm in enumerate(cameras_mm):
-                                if _idm_full[_k, _f] <= 0:
+                    # Pass 2 (only when particles are still unplaced): a tighter joint BA on the
+                    # particles already placed, then the placement rounds again. Run evidence:
+                    # the wrong solution (rig shifted along the line of sight, focal low) leaves
+                    # 2-5 % of the particles unplaceable; the tight re-adjustment moves the rig
+                    # back (line-of-sight misfit 11.5 -> 1.8 mm) and the rest then fit.
+                    _pass = 0
+                    _rounds_done = 0
+                    while True:
+                        for _round in range(_rounds_done + 1, _rounds_done + _MAX_ROUNDS + 1):
+                            _idx_cur = np.asarray(inliers['idx'], int)
+                            _n_new = int(np.setdiff1d(_idx_all, _idx_cur).size)
+                            if _n_new == 0:
+                                _handover_ok = True          # every particle is already in use
+                                break
+                            _before = (deepcopy(cam), deepcopy(inliers), in_result['Xe'].copy(),
+                                       deepcopy(cameras_mm), info_mm_ba)
+                            # initial cloud: particles in use keep their positions; the others get
+                            # a straight-line intersection of their rays from the current cameras
+                            _col_cur = {int(f): c for c, f in enumerate(_idx_cur)}
+                            _Xs = in_result['Xe'][:3, :] / in_result['Xe'][3:4, :]
+                            _idx_try = _idx_all.copy()
+                            _Xa = np.ones((4, _idx_try.size))
+                            for _c, _f in enumerate(_idx_try):
+                                if int(_f) in _col_cur:
+                                    _Xa[:3, _c] = _Xs[:, _col_cur[int(_f)]]
                                     continue
-                                _x = _Wc[3*_k, _f] + config.principal_point[_k, 0]
-                                _y = _Wc[3*_k+1, _f] + config.principal_point[_k, 1]
-                                _v = np.array([-(_x - _cm.xh) / _cm.c, -(_y - _cm.yh) / _cm.c, 1.0])
-                                _dv = np.asarray(_cm.rotation_matrix).T @ _v; _dv /= np.linalg.norm(_dv)
-                                _M = np.eye(3) - np.outer(_dv, _dv); _A += _M; _b += _M @ np.asarray(_cm.position)
-                            _Xa[:3, _c] = np.linalg.lstsq(_A, _b, rcond=None)[0]
-                        _cam_all, _inl_all = _build_full_cam(_idx_try)
-                        _cam_all = reprerror(_cam_all, in_result['Pe'], _Xa, FRAMES, _inl_all)
-                        with _warnings.catch_warnings():
-                            _warnings.simplefilter('ignore')
-                            _, _Xa, _iref = multimedia_bundle_adjustment(
-                                cameras_mm=cameras_mm, Xe=_Xa, cam=_cam_all, z_glass_top=config.z_glass_top,
-                                opt={'cam_params': [], 'fix_points': False, 'max_nfev': 60,
-                                     'ftol': 1e-6, 'xtol': 1e-6, 'gtol': 1e-6,
-                                     'max_pt_step_mm': 400.0, 'allow_invalid_geometry': True,
-                                     'verbose': False})
-                        # prune NEW particles that still do not fit the current cameras
-                        _chk = multimedia_point_residuals(deepcopy(_cam_all), cameras_mm, _Xa)
-                        _worst = np.zeros(_idx_try.size)
-                        for _k in range(CAMS):
-                            for _col, _e in zip(_chk[_k]['recandvis'], _chk[_k]['err2d']):
-                                _worst[_col] = max(_worst[_col], _e if np.isfinite(_e) else np.inf)
-                        _is_new = np.array([int(f) not in _col_cur for f in _idx_try])
-                        _bad = _is_new & (_worst > 5.0)
-                        _n_added = _n_new - int(_bad.sum())
-                        if _n_added == 0:
-                            print(f"  [all-particles] round {_round}: none of the {_n_new} remaining particles "
-                                  f"fits the current cameras -> handover complete")
-                            break
-                        if _bad.any():
-                            _keep = ~_bad
-                            _idx_try = _idx_try[_keep]; _Xa = _Xa[:, _keep]
+                                _A = np.zeros((3, 3)); _b = np.zeros(3)
+                                for _k, _cm in enumerate(cameras_mm):
+                                    if _idm_full[_k, _f] <= 0:
+                                        continue
+                                    _x = _Wc[3*_k, _f] + config.principal_point[_k, 0]
+                                    _y = _Wc[3*_k+1, _f] + config.principal_point[_k, 1]
+                                    _v = np.array([-(_x - _cm.xh) / _cm.c, -(_y - _cm.yh) / _cm.c, 1.0])
+                                    _dv = np.asarray(_cm.rotation_matrix).T @ _v; _dv /= np.linalg.norm(_dv)
+                                    _M = np.eye(3) - np.outer(_dv, _dv); _A += _M; _b += _M @ np.asarray(_cm.position)
+                                _Xa[:3, _c] = np.linalg.lstsq(_A, _b, rcond=None)[0]
                             _cam_all, _inl_all = _build_full_cam(_idx_try)
                             _cam_all = reprerror(_cam_all, in_result['Pe'], _Xa, FRAMES, _inl_all)
-                        cam, inliers = _cam_all, _inl_all
-                        in_result['Xe'] = _Xa
-                        print(f"  [all-particles] round {_round}: {_idx_cur.size} -> {_idx_try.size} particles "
-                              f"(added {_n_added}, {int(_bad.sum())} still do not fit"
-                              + (f"; seed used {_n_seed} central particles" if _round == 1 else "")
-                              + f"); cameras-held refinement {_iref.get('rms_before', float('nan')):.2f} -> "
-                              f"{_iref.get('rms_after', float('nan')):.2f} px")
+                            with _warnings.catch_warnings():
+                                _warnings.simplefilter('ignore')
+                                _, _Xa, _iref = multimedia_bundle_adjustment(
+                                    cameras_mm=cameras_mm, Xe=_Xa, cam=_cam_all, z_glass_top=config.z_glass_top,
+                                    opt={'cam_params': [], 'fix_points': False, 'max_nfev': 60,
+                                         'ftol': 1e-6, 'xtol': 1e-6, 'gtol': 1e-6,
+                                         'max_pt_step_mm': 400.0, 'allow_invalid_geometry': True,
+                                         'verbose': False})
+                            # prune NEW particles that still do not fit the current cameras
+                            _chk = multimedia_point_residuals(deepcopy(_cam_all), cameras_mm, _Xa)
+                            _worst = np.zeros(_idx_try.size)
+                            for _k in range(CAMS):
+                                for _col, _e in zip(_chk[_k]['recandvis'], _chk[_k]['err2d']):
+                                    _worst[_col] = max(_worst[_col], _e if np.isfinite(_e) else np.inf)
+                            _is_new = np.array([int(f) not in _col_cur for f in _idx_try])
+                            _bad = _is_new & (_worst > 5.0)
+                            _n_added = _n_new - int(_bad.sum())
+                            if _n_added == 0:
+                                print(f"  [all-particles] round {_round}: none of the {_n_new} remaining particles "
+                                      f"fits the current cameras -> handover complete")
+                                break
+                            if _bad.any():
+                                _keep = ~_bad
+                                _idx_try = _idx_try[_keep]; _Xa = _Xa[:, _keep]
+                                _cam_all, _inl_all = _build_full_cam(_idx_try)
+                                _cam_all = reprerror(_cam_all, in_result['Pe'], _Xa, FRAMES, _inl_all)
+                            cam, inliers = _cam_all, _inl_all
+                            in_result['Xe'] = _Xa
+                            print(f"  [all-particles] round {_round}: {_idx_cur.size} -> {_idx_try.size} particles "
+                                  f"(added {_n_added}, {int(_bad.sum())} still do not fit"
+                                  + (f"; seed used {_n_seed} central particles" if _round == 1 else "")
+                                  + f"); cameras-held refinement {_iref.get('rms_before', float('nan')):.2f} -> "
+                                  f"{_iref.get('rms_after', float('nan')):.2f} px")
+                            with _warnings.catch_warnings():
+                                _warnings.simplefilter('ignore')
+                                cameras_mm, in_result['Xe'], info_mm_ba = multimedia_bundle_adjustment(
+                                    cameras_mm=cameras_mm, Xe=in_result['Xe'], cam=cam,
+                                    z_glass_top=config.z_glass_top,
+                                    opt={'fix_points': False, 'cam_params': _cam_params, 'max_nfev': 80,
+                                         'ftol': 1e-4, 'xtol': 1e-4, 'gtol': 1e-4,
+                                         'max_pos_step_mm': 250.0, 'max_pt_step_mm': 200.0,
+                                         'allow_invalid_geometry': True, **_dist_opt,
+                                         'cam_dist_weight': _w_final, **_final_opt(_cam_params)})
+                            _log_ba(f'jointBA round {_round}', info_mm_ba)
+                            # a round must not make the solution worse
+                            _ff_r, _, _ = front_facing_check(
+                                cameras_mm, (in_result['Xe'][:3, :] / in_result['Xe'][3:4, :]).T)
+                            if (int(info_mm_ba.get('n_failed_rays', 0)) > 0 or not _ff_r
+                                    or float(info_mm_ba.get('rms_after', np.inf)) >= 5.0):
+                                cam, inliers, in_result['Xe'], cameras_mm, info_mm_ba = _before
+                                print(f"  [all-particles] round {_round} made the solution worse -> "
+                                      f"reverted to the state before it; handover stops")
+                                break
+                            _handover_ok = True              # this round was accepted
+
+                        _rounds_done = _round
+                        _pass += 1
+                        _placed = int(np.intersect1d(np.asarray(inliers['idx'], int), _idx_all).size)
+                        if (_pass >= 2 or _ho_need <= 0 or _placed >= _ho_need * _idx_all.size
+                                or not _handover_ok):
+                            break
+                        _before_t = (deepcopy(cam), deepcopy(inliers), in_result['Xe'].copy(),
+                                     deepcopy(cameras_mm), info_mm_ba)
                         with _warnings.catch_warnings():
                             _warnings.simplefilter('ignore')
                             cameras_mm, in_result['Xe'], info_mm_ba = multimedia_bundle_adjustment(
                                 cameras_mm=cameras_mm, Xe=in_result['Xe'], cam=cam,
                                 z_glass_top=config.z_glass_top,
-                                opt={'fix_points': False, 'cam_params': _cam_params, 'max_nfev': 80,
-                                     'ftol': 1e-4, 'xtol': 1e-4, 'gtol': 1e-4,
-                                     'max_pos_step_mm': 250.0, 'max_pt_step_mm': 200.0,
+                                opt={'fix_points': False, 'cam_params': _cam_params, 'max_nfev': 200,
+                                     'ftol': 1e-8, 'xtol': 1e-8, 'gtol': 1e-8,
+                                     'max_pos_step_mm': 1e4, 'max_pt_step_mm': 1e4,
                                      'allow_invalid_geometry': True, **_dist_opt,
                                      'cam_dist_weight': _w_final, **_final_opt(_cam_params)})
-                        _log_ba(f'jointBA round {_round}', info_mm_ba)
-                        # a round must not make the solution worse
-                        _ff_r, _, _ = front_facing_check(
+                        _log_ba('jointBA tight (particles left unplaced)', info_mm_ba)
+                        _ff_t, _, _ = front_facing_check(
                             cameras_mm, (in_result['Xe'][:3, :] / in_result['Xe'][3:4, :]).T)
-                        if (int(info_mm_ba.get('n_failed_rays', 0)) > 0 or not _ff_r
+                        if (int(info_mm_ba.get('n_failed_rays', 0)) > 0 or not _ff_t
                                 or float(info_mm_ba.get('rms_after', np.inf)) >= 5.0):
-                            cam, inliers, in_result['Xe'], cameras_mm, info_mm_ba = _before
-                            print(f"  [all-particles] round {_round} made the solution worse -> "
-                                  f"reverted to the state before it; handover stops")
+                            cam, inliers, in_result['Xe'], cameras_mm, info_mm_ba = _before_t
+                            print("  [all-particles] tight re-adjustment made the solution worse -> reverted")
                             break
                 except Exception as _e:
                     cam, inliers, in_result['Xe'], cameras_mm, info_mm_ba = _central
+                    _handover_ok = False
                     print(f"  [all-particles] handover failed ({type(_e).__name__}: {_e}); "
                           f"restored the central-particle solution")
+                if _handover_ok:
+                    _ho_frac = float(np.intersect1d(np.asarray(inliers['idx'], int), _idx_all).size
+                                     / max(1, _idx_all.size))
+                    print(f"  [all-particles] {100*_ho_frac:.1f}% of the particles placed "
+                          f"({int(round(_ho_frac*_idx_all.size))} of {_idx_all.size})")
 
             _mm_rms_after = float(info_mm_ba.get('rms_after', float('nan')))
             _n_failed_last = int(info_mm_ba.get('n_failed_rays', 0))
@@ -1265,6 +1417,12 @@ def main():
         # Both are available in deployment (no ground truth); alignment is printed
         # only to expose the misfit->truth relationship.
         MISFIT_TIE_MM = 2.0
+        if mm is None:
+            # STANDARD (pinhole) pipeline: no multimedia BA runs, so the in-situ
+            # metric is the pinhole reprojection error of this iteration (the
+            # Svoboda/MATLAB calibration metric). Without this every pinhole
+            # iteration was marked invalid (BA 'not engaged').
+            _mm_rms_after = float(np.mean([c['mean2Derr'] for c in cam]))
         _ba_engaged = np.isfinite(_mm_rms_after)
         _reproj_history.append((f"iter {selfcal['count']}", _mm_rms_after))
         # Chirality AFTER the BA: the gatekeeper vetted the seed's handedness, but
@@ -1287,7 +1445,8 @@ def main():
         if _ba_engaged and getattr(config, 'camera_los', None) and cameras_mm is not None:
             from seed_gatekeeper import los_check
             _los_ok, _los_devs, _los_reason = los_check(cameras_mm, config.camera_los,
-                                                        config.z_glass_top)
+                                                        config.z_glass_top,
+                                                        tol_mm=_los_tol)
             if _los_devs:
                 _los_str = (f"max {max(abs(v) for v in _los_devs.values()):.1f}mm"
                             + ('' if _los_ok else ' FAIL'))
@@ -1322,9 +1481,39 @@ def main():
         if _ba_engaged and cameras_mm is not None:
             _gt_diag(f"iter={selfcal['count']}", cameras_mm, in_result['Xe'], inliers['idx'])
 
+        _ho_cur = (_handover_ok is not False)
+        # complete handover: (almost) every particle placed. The wrong solution (rig
+        # shifted along the line of sight) leaves 2-5 % of the particles unplaceable.
+        _ho_complete = bool(_ho_cur and (_ho_frac is None or _ho_frac >= _ho_need))
+        _selfcal_harm = False
         if _valid:
             _take = False
-            if _light_final:
+            if best['iter'] is not None and _ho_cur != best.get('handover_ok', True):
+                # a solution that includes the outer particles always beats one that
+                # stopped at the central particles (its rig pose is weakly determined)
+                _take = _ho_cur
+            elif best['iter'] is not None and _ho_complete != best.get('handover_complete', True):
+                # a complete handover beats an incomplete one
+                _take = _ho_complete
+            elif (best['iter'] is not None and not _ho_complete
+                    and (_ho_frac or 0.0) != (best.get('handover_frac') or 0.0)):
+                # both incomplete: the one that placed more particles
+                _take = (_ho_frac or 0.0) > (best.get('handover_frac') or 0.0)
+            elif mm is None:
+                # pinhole pipeline: return the LAST iteration, exactly as MATLAB
+                # GoCal does (each global iteration refines the previous one) -
+                # unless this iteration tried a NEW lens-distortion estimate and its
+                # reprojection error went UP: that estimate was harmful (goradf
+                # inherits any error of the metric upgrade), so the iteration is
+                # discarded and the previous one stays the result.
+                _selfcal_harm = bool(_selfcal_fresh and best['iter'] is not None
+                                     and _mm_rms_after > best['rms'] + 0.01)
+                _take = not _selfcal_harm
+                if _selfcal_harm:
+                    print(f"  [selfcal-radial] the new distortion estimate made the reprojection error worse "
+                          f"({best['rms']:.3f} -> {_mm_rms_after:.3f} px): iteration {selfcal['count']} "
+                          f"discarded, previous distortion restored")
+            elif _light_final:
                 # light final distance weight: the misfit reflects the distance-
                 # measurement errors, so the images decide (misfit only bounded)
                 _take = _mm_rms_after < best['rms']
@@ -1339,7 +1528,9 @@ def main():
             else:                        # no known distances -> reprojection-only
                 _take = _mm_rms_after < best['rms']
             if _take:
-                best.update(misfit=(_mm_misfit if _has_misfit else float('inf')),
+                best.update(handover_ok=_ho_cur, handover_complete=_ho_complete, handover_frac=_ho_frac,
+                            selfcal_rad=dict(_selfcal_rad),
+                            misfit=(_mm_misfit if _has_misfit else float('inf')),
                             rms=_mm_rms_after, iter=selfcal['count'],
                             align_mm=(_align_rms if _align_rms is not None else float('nan')),
                             cam=deepcopy(cam), in_result=deepcopy(in_result),
@@ -1354,7 +1545,21 @@ def main():
         # RANSAC sets in the hope of a marginally better one, whereas the polish
         # pass below will refine THIS solution further. Both thresholds are in-situ
         # (no ground truth), so this is a deployment-safe stopping rule.
-        if (_valid and _has_misfit
+        if (_valid and _has_misfit and not _ho_cur
+                and _mm_misfit < EARLY_STOP_MISFIT_MM
+                and _mm_rms_after < EARLY_STOP_REPROJ_PX):
+            print(f"  [early-stop] NOT stopping at iteration {selfcal['count']}: thresholds met "
+                  f"(misfit {_mm_misfit:.2f} mm, reproj {_mm_rms_after:.2f} px) but the outer "
+                  f"particles were not handed to the bundle adjustment (BA-All-Particles) - "
+                  f"the rig pose of a central-particle solution is weakly determined.")
+        if (_valid and _has_misfit and _ho_cur and not _ho_complete
+                and _mm_misfit < EARLY_STOP_MISFIT_MM
+                and _mm_rms_after < EARLY_STOP_REPROJ_PX):
+            print(f"  [early-stop] NOT stopping at iteration {selfcal['count']}: only "
+                  f"{100*(_ho_frac or 0.0):.1f}% of the particles could be placed (need "
+                  f"{100*_ho_need:.0f}%) - the cameras do not explain the outer particles, the "
+                  f"signature of a misplaced rig. Continuing with a fresh seed.")
+        if (_valid and _has_misfit and _ho_complete
                 and _mm_misfit < EARLY_STOP_MISFIT_MM
                 and _mm_rms_after < EARLY_STOP_REPROJ_PX):
             print(f"  [early-stop] iteration {selfcal['count']} meets thresholds "
@@ -1393,8 +1598,118 @@ def main():
         elif (max_mean_err > config.global_iteration_threshold and config.do_global_iterations and
             selfcal['count'] < config.global_iteration_max):
 
-            # Estimate radial distortion and iterate further
-            # selfcalib = goradf(config, selfcal['par2estimate'], INL_TOL)
+            # Estimate radial distortion and iterate further.
+            # STANDARD (pinhole) pipeline only, as MATLAB gocal -> goradf: fit each
+            # camera's intrinsics + distortion to the 2D-3D correspondences just
+            # saved, and undo that distortion in the next global iteration.
+            # Not used when calibrated .rad files were loaded (their distortion is
+            # already removed at load) and NEVER with [Multimedia]: there goradf
+            # diverged on refracted data. The estimates go to {basename}{N}.selfcal.rad,
+            # not {basename}{N}.rad, so a later multimedia run in the same folder can
+            # never pick them up as calibrated intrinsics.
+            _gorad_problem = 0
+            _harm_now = bool(mm is None and _selfcal_harm)
+            if _harm_now:
+                # this iteration was discarded: go back to the distortion of the last
+                # accepted iteration, estimate nothing from it, keep the tolerance
+                _selfcal_rad = dict(_selfcal_accepted)
+                _selfcal_fresh = False
+                _gorad_problem = 2          # 2 = iteration discarded: hold the tolerance
+            elif (mm is None and not INT_RADIAL_PARAM and not _est_intr
+                    and bool(getattr(config, 'selfcal_radial', False))):
+                _selfcal_accepted = dict(_selfcal_rad)      # distortion of this accepted iteration
+                _selfcal_fresh = False
+                _method = str(getattr(config, 'selfcal_radial_method', 'ba')).lower()
+                if _method != 'goradf':
+                    # Joint projective bundle adjustment with radial distortion: cameras,
+                    # points and each camera's distortion fitted together to the RAW
+                    # measurements of this iteration's inliers. Unlike goradf it does not
+                    # treat the reconstruction as a known 3-D object, so it does not
+                    # depend on the metric upgrade being right.
+                    try:
+                        _idx = np.asarray(inliers['idx'], int)
+                        _Wr = np.asarray(data.Ws, float)[:3*CAMS, _idx]
+                        _vis = ((np.asarray(inliers['IdMat'])[:CAMS][:, _idx] > 0)
+                                & (np.asarray(data.id_matrix)[:CAMS][:, _idx] > 0)
+                                & np.isfinite(_Wr[0::3]))
+                        _resl = np.atleast_2d(np.asarray(data.resolutions, float))[:CAMS, :2]
+                        _ctr = np.asarray(config.principal_point, float)[:CAMS, :2]
+                        _sc_s = _resl.max(axis=1) / 2.0
+                        _nobs = _vis.sum(axis=1)
+                        _rich = bool(np.min(_nobs) >= 50)      # enough points per camera for k2 + centre
+                        _nk = int(getattr(config, 'selfcal_radial_terms', 2)) if _rich else 1
+                        _ec = bool(getattr(config, 'selfcal_radial_centre', True)) and _rich
+                        _k0 = np.zeros((CAMS, 2)); _o0 = np.zeros((CAMS, 2))
+                        for _ci, (_Kp, _kp) in _selfcal_rad.items():   # start from the current estimate
+                            _k0[_ci, :2] = np.asarray(_kp, float)[:2]
+                            _o0[_ci] = np.asarray(_Kp, float)[:2, 2] - _ctr[_ci]
+                        _rb = radial_bundle_adjustment(_Wr, _vis, in_result['Pe'], in_result['Xe'],
+                                                       _ctr, _sc_s, kc0=_k0, n_k=_nk, est_centre=_ec,
+                                                       offset0=_o0)
+                        _parts = []
+                        _new = {}
+                        _bad = []
+                        for _ci, _cid in enumerate(config.cameras_2_use):
+                            _K = _rb['K_s'][_ci]; _kc5 = np.zeros(5); _kc5[:2] = _rb['kc'][_ci]
+                            _off = _rb['centre_offset'][_ci]
+                            # sanity: the radial model must stay invertible over the image
+                            _rr = np.linspace(0.0, np.hypot(*(_resl[_ci] / 2.0 + np.abs(_off))) / _sc_s[_ci], 200) ** 2
+                            _ok = (np.all(1 + 3*_kc5[0]*_rr + 5*_kc5[1]*_rr**2 > 0.05)
+                                   and np.all(np.abs(_off) < 0.25 * _resl[_ci]))
+                            if _ok:
+                                _new[_ci] = (_K, _kc5)
+                            else:
+                                _bad.append(_cid)
+                            _parts.append(f"cam{_cid} k1={_kc5[0]:+.4f} k2={_kc5[1]:+.4f} "
+                                          f"centre=({_K[0,2]:.1f},{_K[1,2]:.1f})"
+                                          + ("" if _ok else " REJECTED"))
+                        if _rb['rms_after'] > _rb['rms_before'] + 1e-9 or _bad:
+                            raise ValueError(f"estimate rejected (rms {_rb['rms_before']:.3f} -> "
+                                             f"{_rb['rms_after']:.3f} px, cameras {_bad})")
+                        _selfcal_rad = _new
+                        _selfcal_fresh = True
+                        _selfcal_ran = True
+                        print(f"  [radial-BA] {int(_vis.sum())} observations, "
+                              f"{'k1+k2' if _nk > 1 else 'k1'}{' + centre' if _ec else ''}: "
+                              f"raw-data reprojection {_rb['rms_before']:.3f} -> {_rb['rms_after']:.3f} px; "
+                              + " | ".join(_parts))
+                    except Exception as _e:
+                        _gorad_problem = 1
+                        _selfcal_rad = dict(_selfcal_accepted)
+                        _selfcal_fresh = False
+                        print(f"  [radial-BA] failed ({type(_e).__name__}: {_e}); "
+                              f"next iteration keeps the previous distortion correction")
+                else:
+                  try:
+                      import warnings as _wg
+                      with _wg.catch_warnings():
+                          _wg.simplefilter('ignore')
+                          _sc = goradf(config, selfcal['par2estimate'], INL_TOL,
+                                       verbose=False, rad_suffix='.selfcal.rad')
+                      _gorad_problem = int(_sc.get('goradproblem', 0))
+                      _parts = []
+                      for _ci, _cid in enumerate(config.cameras_2_use):
+                          if _cid in _sc.get('failed', {}):
+                              _selfcal_rad.pop(_ci, None)
+                              _parts.append(f"cam{_cid} REJECTED ({_sc['failed'][_cid]})")
+                          else:
+                              _K = np.asarray(_sc['KK_list'][_cid], float)
+                              _kc5 = np.asarray(_sc['kc5_list'][_cid], float)
+                              _selfcal_rad[_ci] = (_K, _kc5)
+                              _es = _sc['results'][_cid]['err_std']
+                              _parts.append(f"cam{_cid} f=({_K[0,0]:.1f},{_K[1,1]:.1f}) "
+                                            f"kc={np.round(_kc5[:4], 4).tolist()} "
+                                            f"fit=({_es[0]:.2f},{_es[1]:.2f})px")
+                      _selfcal_fresh = True
+                      _selfcal_ran = True
+                      print("  [goradf] lens distortion estimated for the next iteration: "
+                            + " | ".join(_parts))
+                  except Exception as _e:
+                      _gorad_problem = 1
+                      _selfcal_rad = dict(_selfcal_accepted)
+                      _selfcal_fresh = False
+                      print(f"  [goradf] failed ({type(_e).__name__}: {_e}); "
+                            f"next iteration keeps the previous distortion correction")
             selfcal['iterate'] = True
             # (distortion is corrected once at load — no per-iteration switch)
 
@@ -1408,17 +1723,25 @@ def main():
             # produced the degraded final iterations. Holding it steady keeps the
             # later iterations healthy and contributing.
             if mm is None:
-                INL_TOL = max([(2/3) * INL_TOL, config.global_iteration_threshold])
+                if not _gorad_problem:      # MATLAB gocal: tighten only if goradf was reliable
+                    INL_TOL = max([(2/3) * INL_TOL, config.global_iteration_threshold])
+                elif _gorad_problem == 1:   # MATLAB gocal: goradproblem -> loosen (capped at the start value)
+                    INL_TOL = min([1.5 * INL_TOL, config.initial_tolerance])
+                    print(f"  [tolerance] lens-distortion estimate not reliable -> "
+                          f"INL_TOL loosened to {INL_TOL:.2f} (as MATLAB gocal)")
+                else:
+                    print(f"  [tolerance] iteration discarded -> INL_TOL stays at {INL_TOL:.2f}")
             else:
                 print(f"  [tolerance] multimedia on -> holding INL_TOL fixed at "
                       f"{INL_TOL:.2f} (no tightening)")
 
             # Add additional parameters to estimate based on iteration count
-            if config.nonlinear_update[3]:
+            # (MATLAB gocal: only after a reliable distortion estimate)
+            if not _gorad_problem and config.nonlinear_update[3]:
                 selfcal['par2estimate'][3] = 1  # Second radial parameter
-            if selfcal['count'] > 1 and config.nonlinear_update[1]:
+            if not _gorad_problem and selfcal['count'] > 1 and config.nonlinear_update[1]:
                 selfcal['par2estimate'][1] = 1  # Principal point
-            if selfcal['count'] > 3 and all(config.nonlinear_update[4:6]):
+            if not _gorad_problem and selfcal['count'] > 3 and all(config.nonlinear_update[4:6]):
                 selfcal['par2estimate'][4] = 1  # Tangential distortion
                 selfcal['par2estimate'][5] = 1
         else:
@@ -1430,13 +1753,54 @@ def main():
     ###########################################################################
     print()
     print(f"Calibration completed after {selfcal['count']} iteration(s)")
+    if best['iter'] is not None and mm is None and best['iter'] != selfcal['count'] - 1:
+        # the last iteration was discarded (harmful distortion estimate): the files
+        # written in the loop describe it, so write them again from the returned one
+        try:
+            _ir = best['in_result']
+            np.savetxt(os.path.join(config.data_path, "Pmats.dat"), _ir['Pe'].flatten(), fmt='%.6f')
+            np.savetxt(os.path.join(config.data_path, "Xe.dat"), _ir['Xe'], fmt='%.6f')
+            np.savetxt(os.path.join(config.data_path, "Re.dat"), _ir['Re'].flatten(), fmt='%.6f')
+            np.savetxt(os.path.join(config.data_path, "Ce.dat"), _ir['Ce'], fmt='%.6f')
+            savecalpar(_ir['Pe'], config)
+            _save_correspondences(best['cam'], _ir, None)
+            print(f"Output files re-written from the returned iteration ({best['iter']}).")
+        except Exception as _e:
+            print(f"  [warn] outputs not re-written ({type(_e).__name__}: {_e})")
+    if best['iter'] is not None and mm is None and _selfcal_ran:
+        # {basename}{N}.selfcal.rad = the distortion actually used by the returned iteration
+        try:
+            from CalTechToolBoxPython.goradf import _write_bluec_config
+            _used = best.get('selfcal_rad') or {}
+            _res2 = np.atleast_2d(np.asarray(data.resolutions, float))
+            _f0 = lambda w: (w / 2.0) / np.tan(np.pi * float(config.nonlinear_parameters[0]) / 360.0)
+            _desc = []
+            for _ci, _cid in enumerate(config.cameras_2_use):
+                _w, _h = _res2[min(_ci, len(_res2) - 1)][:2]
+                _Kd, _kd = _used.get(_ci, (np.array([[_f0(_w), 0, (_w - 1) / 2.0],
+                                                     [0, _f0(_w), (_h - 1) / 2.0],
+                                                     [0, 0, 1.0]]), np.zeros(5)))
+                _write_bluec_config(os.path.join(config.data_path,
+                                    f"{config.basename}{_cid}.selfcal.rad"), _Kd, _kd)
+                _desc.append(f"cam{_cid} " + (f"scale={_Kd[0,0]:.1f} centre=({_Kd[0,2]:.1f},{_Kd[1,2]:.1f}) k1={_kd[0]:+.4f} k2={_kd[1]:+.4f}"
+                                              if _ci in _used else "none"))
+            print("Lens distortion used by the returned iteration "
+                  "({basename}{N}.selfcal.rad): " + " | ".join(_desc))
+        except Exception as _e:
+            print(f"  [warn] .selfcal.rad files not written ({type(_e).__name__}: {_e})")
+    if best['iter'] is not None and mm is None:
+        print(f"STANDARD (pinhole) pipeline: returning iteration {best['iter']} "
+              + ("(the last one), " if best['iter'] == selfcal['count'] - 1 else
+                 "(the last one was discarded), ")
+              + f"mean 2D reprojection error {best['rms']:.3f} px.")
     if best['iter'] is not None:
         _misfit_str = (f"{best['misfit']:.2f}mm" if np.isfinite(best['misfit']) else "n/a")
-        print(f"BEST result by CAMERA-DISTANCE MISFIT (in-situ, misfit-dominant with "
+        if mm is not None:
+          print(f"BEST result by CAMERA-DISTANCE MISFIT (in-situ, misfit-dominant with "
               f"reprojection tie-break): iteration {best['iter']} "
               f"with misfit={_misfit_str} reproj={best['rms']:.2f}px  ->  "
               f"ground-truth alignment={best['align_mm']:.2f}mm (returned).")
-        print("  (Selection used only in-situ metrics — misfit then reprojection, no ground "
+          print("  (Selection used only in-situ metrics — misfit then reprojection, no ground "
               "truth — to mirror deployment.)")
         cam, in_result = best['cam'], best['in_result']
         _final_cams = best.get('cameras_mm')   # replaced by the polished cameras if accepted
@@ -1458,16 +1822,25 @@ def main():
         # good-looking values while it stays far from truth (a wrong basin or a
         # mirror), which would be indistinguishable from success in deployment.
         # So a non-converged run is reported as such and NOT polished.
-        _calib_converged = bool(np.isfinite(best['misfit'])
-                                and best['misfit'] < EARLY_STOP_MISFIT_MM
-                                and best['rms'] < EARLY_STOP_REPROJ_PX)
+        _calib_converged = (None if mm is None else   # pinhole: no misfit-based verdict
+                            bool(np.isfinite(best['misfit'])
+                                 and best['misfit'] < EARLY_STOP_MISFIT_MM
+                                 and best['rms'] < EARLY_STOP_REPROJ_PX
+                                 and best.get('handover_ok', True)
+                                 and best.get('handover_complete', True)))
         if (mm is not None and getattr(config, 'camera_distances', None)
                 and not _calib_converged):
             print('************************************************************')
             print(f"CALIBRATION DID NOT CONVERGE: best iteration {best['iter']} has "
                   f"misfit={best['misfit']:.2f} mm, reproj={best['rms']:.2f} px "
                   f"(thresholds: misfit < {EARLY_STOP_MISFIT_MM} mm and reproj < "
-                  f"{EARLY_STOP_REPROJ_PX} px). Polish SKIPPED; returning the "
+                  f"{EARLY_STOP_REPROJ_PX} px"
+                  + ("" if best.get('handover_ok', True) else
+                     "; and the outer particles never entered the bundle adjustment")
+                  + ("" if best.get('handover_complete', True) else
+                     f"; and only {100*(best.get('handover_frac') or 0.0):.1f}% of the particles "
+                     f"could be placed (need {100*_ho_need:.0f}%)")
+                  + f"). Polish SKIPPED; returning the "
                   f"unpolished best — treat this calibration as UNRELIABLE and re-run.")
         if (mm is not None and best.get('cameras_mm') is not None
                 and getattr(config, 'camera_distances', None)
@@ -1570,7 +1943,8 @@ def main():
                 if getattr(config, 'camera_los', None):
                     from seed_gatekeeper import los_check
                     _los_p_ok, _, _los_p_reason = los_check(_cams_p, config.camera_los,
-                                                            config.z_glass_top)
+                                                            config.z_glass_top,
+                                                            tol_mm=_los_tol)
                 from seed_gatekeeper import front_facing_check
                 _ff_p_ok, _, _ff_p_reason = front_facing_check(_cams_p, (_Xe_p[:3, :] / _Xe_p[3:4, :]).T)
                 _nf_p = int(_iP.get('n_failed_rays', 0)) if isinstance(_iP, dict) else 0
@@ -1709,13 +2083,13 @@ def main():
         if getattr(config, 'camera_los', None):
             try:
                 from seed_gatekeeper import los_check, camera_los_distance, LOS_TOLERANCE_MM
-                _lok, _ldevs, _ = los_check(_final_cams, config.camera_los, config.z_glass_top)
+                _lok, _ldevs, _ = los_check(_final_cams, config.camera_los, config.z_glass_top, tol_mm=_los_tol)
                 _meas = dict(config.camera_los)
                 print("  [los] camera-glass line of sight (in-situ, hand-measured vs recovered): "
                       + "  ".join(f"cam{config.cameras_2_use[i]} {_meas[i]:.1f} vs "
                                   f"{camera_los_distance(_final_cams[i], config.z_glass_top):.1f} mm "
                                   f"({v:+.1f})" for i, v in sorted(_ldevs.items()))
-                      + f"  -> {'OK' if _lok else 'FAIL'} (tolerance ±{LOS_TOLERANCE_MM:g} mm)")
+                      + f"  -> {'OK' if _lok else 'FAIL'} (tolerance ±{_los_tol:g} mm)")
             except Exception as _e:
                 print(f"  [los] check skipped ({type(_e).__name__}: {_e})")
         try:

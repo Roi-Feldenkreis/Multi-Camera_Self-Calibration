@@ -34,7 +34,17 @@ def u2fdlt(u, do_norm=True):
     _, _, Vh = np.linalg.svd(A, full_matrices=False)
     F = Vh[-1, :].reshape(3, 3)   # No .T: row-major reshape already gives correct F
 
+    # Enforce rank 2: a fundamental matrix is singular. Without this, an 8-point
+    # estimate from noisy points gives inconsistent epipolar lines and its
+    # Sampson errors are not meaningful.
+    Uf, Sf, Vtf = np.linalg.svd(F)
+    Sf[2] = 0.0
+    F = Uf @ np.diag(Sf) @ Vtf
+
     if do_norm:
-        F = np.linalg.inv(T2) @ F @ T1
+        # u2' F u1 = (T2 u2)' Fn (T1 u1)  =>  F = T2' Fn T1.
+        # (Was inv(T2) @ Fn @ T1, which returned a wrong F: Sampson errors of
+        #  50-150 px on clean synthetic data.)
+        F = T2.T @ F @ T1
 
     return F

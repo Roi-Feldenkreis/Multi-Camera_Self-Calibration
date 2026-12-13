@@ -42,9 +42,31 @@ def reg(u, th, th4=None, conf=0.99, ss=8):
         sample_idx = np.random.choice(len_pts, ss, replace=False)
         no_sam += 1
 
-        sF = u2fdlt(u[:, sample_idx], False)
+        # Hypothesis from the 8-point algorithm with isotropic normalisation and
+        # rank 2. The earlier un-normalised, rank-3 estimate on pixel coordinates
+        # gave poor hypotheses: on clean synthetic data (0.3 px noise, where every
+        # point fits within 1.1 px) RANSAC kept only 20-50% of the points and
+        # stopped early, believing the data were half outliers.
+        try:
+            sF = u2fdlt(u[:, sample_idx], True)
+        except np.linalg.LinAlgError:
+            continue
         errs = fsampson(sF, u)
         v = errs < th
+        # Local optimisation (LO-RANSAC): refit F to the current consensus set
+        # and re-score, while the consensus keeps growing. A minimal sample of 8
+        # noisy points rarely gives a model that fits all inliers; the refit does.
+        for _ in range(3):
+            if np.sum(v) < ss:
+                break
+            try:
+                rF = u2fdlt(u[:, v], True)
+            except np.linalg.LinAlgError:
+                break
+            rv = fsampson(rF, u) < th
+            if np.sum(rv) <= np.sum(v):
+                break
+            sF, v = rF, rv
         no_i = np.sum(v)
 
         if max_i < no_i:
@@ -60,8 +82,17 @@ def reg(u, th, th4=None, conf=0.99, ss=8):
         print(f"WARNING: No valid model found with more than {max_i} inliers")
         return F, inls
 
-    # Refine using all inliers with normalization
+    # Refine using all inliers with normalization, and re-score with the refined
+    # F until the consensus stops growing (MATLAB RansacM refits F but returns the
+    # inlier set of the minimal sample; the mex rEG in MultiCamSelfCal/Ransac
+    # re-scores after its refit, which this follows).
     F = u2fdlt(u[:, inls], True)
+    for _ in range(5):
+        v = fsampson(F, u) < th
+        if np.sum(v) <= np.sum(inls):
+            break
+        inls = v
+        F = u2fdlt(u[:, inls], True)
 
     if no_sam == MAX_SAM:
         print(f"WARNING: RANSAC - termination forced after {no_sam} samples")

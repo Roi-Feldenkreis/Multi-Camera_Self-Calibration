@@ -1,0 +1,516 @@
+INFO:CommonCfgAndIO.CalibrationSystem:CalibrationSystem initialized
+INFO:CommonCfgAndIO.CalibrationSystem:Multimedia geometry ENABLED: n1=1.0, n2=[1.46], d=[5.0] mm, n3=1.33
+INFO:CommonCfgAndIO.CalibrationSystem:Refraction LUT grid: n_R=383 x n_Zp=240, Zp_max=450 mm, R_max=900 mm
+INFO:CommonCfgAndIO.CalibrationSystem:Multimedia BA optimises: X0 Y0 Z0 omega phi kappa  |  BA-Mode: camera-then-joint
+INFO:CommonCfgAndIO.CalibrationSystem:Seed selection: particles within 150 px of the image centre in every camera (seed only; the bundle adjustment gets ALL particles)  |  random 80% of the inliers per seed attempt
+INFO:CommonCfgAndIO.CalibrationSystem:Camera-glass line-of-sight check ENABLED: 4 camera(s) (in-situ validity check, not a penalty)
+INFO:CommonCfgAndIO.CalibrationSystem:Camera-geometry constraint ENABLED: 6 known inter-camera distance(s), weight=40 px/mm (fixed), cyclic order [3, 0, 1, 2] (reflection check ON)
+INFO:CommonCfgAndIO.CalibrationSystem:Loaded config: cam
+INFO:CommonCfgAndIO.CalibrationSystem:Configuration loaded from: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\multicamselfcal.cfg
+INFO:CommonCfgAndIO.CalibrationSystem:Data folder: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\
+INFO:CommonCfgAndIO.CalibrationSystem:Image resolution: 752x480 (from Res.dat)
+INFO:CommonCfgAndIO.CalibrationSystem:Looking for camera parameter files (.rad)...
+INFO:CommonCfgAndIO.CalibrationSystem:  ✅ Loaded camera 1 parameters from cam1.rad
+INFO:CommonCfgAndIO.CalibrationSystem:     fx=616.44, fy=616.44, cx=375.02, cy=245.74
+INFO:CommonCfgAndIO.CalibrationSystem:     Distortion: 6 coefficients
+INFO:CommonCfgAndIO.CalibrationSystem:  ✅ Loaded camera 2 parameters from cam2.rad
+INFO:CommonCfgAndIO.CalibrationSystem:     fx=611.84, fy=611.84, cx=369.51, cy=247.61
+INFO:CommonCfgAndIO.CalibrationSystem:     Distortion: 6 coefficients
+INFO:CommonCfgAndIO.CalibrationSystem:  ✅ Loaded camera 3 parameters from cam3.rad
+INFO:CommonCfgAndIO.CalibrationSystem:     fx=615.67, fy=615.67, cx=380.58, cy=234.05
+INFO:CommonCfgAndIO.CalibrationSystem:     Distortion: 6 coefficients
+INFO:CommonCfgAndIO.CalibrationSystem:  ✅ Loaded camera 4 parameters from cam4.rad
+INFO:CommonCfgAndIO.CalibrationSystem:     fx=597.02, fy=597.02, cx=373.93, cy=246.83
+INFO:CommonCfgAndIO.CalibrationSystem:     Distortion: 6 coefficients
+INFO:CommonCfgAndIO.CalibrationSystem:Loaded data: 400 frames, 4 cameras
+INFO:CommonCfgAndIO.CalibrationSystem:  ✅ Loaded 4 camera parameter files (.rad)
+Multi-Camera Self-Calibration, Python version
+************************************************************
+Experiment name: cam
+Multimedia geometry ENABLED: n1=1.0, n2=[1.46], d=[5.0] mm, n3=1.33
+[seed-radius] keeping 86 of 400 particles seen within 150 px of the image centre in every camera for the SEED; the bundle adjustment gets all particles
+[principal point] seed stage uses the image centre cam1 (376, 240); cam2 (376, 240); cam3 (376, 240); cam4 (376, 240); multimedia model uses .rad: cam1 (375.02, 245.74); cam2 (369.51, 247.61); cam3 (380.58, 234.05); cam4 (373.93, 246.83)
+[distortion] observations corrected ONCE at load, used in every iteration: cam1 kc=[0.0, 0.0, 0.0, 0.0, 0.0]; cam2 kc=[0.0, 0.0, 0.0, 0.0, 0.0]; cam3 kc=[0.0, 0.0, 0.0, 0.0, 0.0]; cam4 kc=[0.0, 0.0, 0.0, 0.0, 0.0]
+
+********** After 0 iteration *******************************************
+RANSAC validation step running with tolerance threshold: 10.00 ...
+RANSAC: 5 samples, 81 inliers out of 86 points
+RANSAC: 2 samples, 85 inliers out of 86 points
+RANSAC: 4 samples, 84 inliers out of 86 points
+RANSAC: 6 samples, 79 inliers out of 85 points
+83 points/frames have survived validations so far
+Filling of missing points is running ...
+Repr. error in proj. space (no fact./fact.) is ...  0.582369 0.529378
+************************************************************
+Number of detected outliers:   0
+About cameras (Id, 2D reprojection error, #inliers):
+CamId    std       mean     #inliers 
+  1      0.28      0.53     81
+  2      0.27      0.49     85
+  3      0.26      0.51     84
+  4      0.30      0.59     79
+***************************************************************
+  [seed] attempt 1: random subset of 66 inliers
+Repr. error in proj. space (no fact./fact.) is ...  0.571206 0.535636
+  [frame] scale=24.73471 [inter-camera distances (shape err 28%)]  mean cam height=406.10 mm  particles below glass=100%
+  [seed-diag] below glass by image radius: inner (19-67 px) 100% (mean depth 149 mm) | middle (68-93 px) 100% (mean depth 142 mm) | outer (93-134 px) 100% (mean depth 162 mm)
+  [seed-diag] clearance needed: current frame 0 mm | line-of-sight frame 37 mm ; line-of-sight glass normal differs from the current one by 75.5 deg (fit residual 11.7 mm)
+[derefract 1] max|delta|=  36.218px  change=     infpx
+[derefract 2] max|delta|=   4.610px  change=  35.915px  reg_rms=    0.00mm
+[derefract 3] max|delta|=   4.775px  change=   0.226px  reg_rms=    0.00mm
+[derefract 4] max|delta|=   4.774px  change=   0.002px  reg_rms=    0.00mm
+Repr. error in proj. space (no fact./fact./BA) is ...  0.567548 0.539201 0.539201
+  [seed] attempt 1/10 rejected: reflected (mirror-image) camera constellation [wrong chirality vs cyclic order]
+RANSAC: 4 samples, 86 inliers out of 86 points
+RANSAC: 5 samples, 82 inliers out of 86 points
+RANSAC: 8 samples, 83 inliers out of 86 points
+RANSAC: 4 samples, 86 inliers out of 86 points
+  [seed] attempt 2: random subset of 69 inliers
+Repr. error in proj. space (no fact./fact.) is ...  0.554260 0.519970
+  [frame] scale=40.46200 [inter-camera distances (shape err 12%)]  mean cam height=406.10 mm  particles below glass=100%
+  [seed-diag] below glass by image radius: inner (19-68 px) 100% (mean depth 183 mm) | middle (70-99 px) 100% (mean depth 191 mm) | outer (99-139 px) 100% (mean depth 187 mm)
+  [seed-diag] clearance needed: current frame 0 mm | line-of-sight frame 0 mm ; line-of-sight glass normal differs from the current one by 43.4 deg (fit residual 2.1 mm)
+[derefract 1] max|delta|=  32.632px  change=     infpx
+[derefract 2] max|delta|=   6.328px  change=  32.490px  reg_rms=    0.00mm
+[derefract 3] max|delta|=   6.535px  change=   0.298px  reg_rms=    0.00mm
+[derefract 4] max|delta|=   6.535px  change=   0.002px  reg_rms=    0.00mm
+Repr. error in proj. space (no fact./fact./BA) is ...  0.754973 0.692057 0.692057
+  [seed] accepted on attempt 2/10 (re-euclidized cloud: 97% below glass)
+De-refraction converged in 4 pass(es); frame scale=frozen, seed_ok=True (gatekeeper verdict), boot_frame_ok=True
+**************************************************************
+Refinement by using Bundle Adjustment
+  [seed-intrinsics] cam1 f=372.4 pp=(744.4,384.8) [.rad f=616.4 (-39.6%), pp=(375.0,245.7)] | cam2 f=365.1 pp=(762.2,410.4) [.rad f=611.8 (-40.3%), pp=(369.5,247.6)] | cam3 f=343.7 pp=(767.8,445.6) [.rad f=615.7 (-44.2%), pp=(380.6,234.0)] | cam4 f=382.0 pp=(742.9,404.2) [.rad f=597.0 (-36.0%), pp=(373.9,246.8)]
+  [reEuc] cloud Z range=[-446.2,22.3]mm particles below glass=94% -> BA SHOULD engage
+Multimedia BA: 4 cameras · 69 points · 276 observations
+  Optimising: ['X0', 'Y0', 'Z0', 'omega', 'phi', 'kappa']  |  fix_points=True
+  Inter-camera distance constraint: 6 pairs, weight=40 px/mm
+  RMS before: 327.4398 px  |  cam-dist misfit: 11.36 mm
+  RMS after:  241.3683 px  |  cam-dist misfit: 4.00 mm  |  FAILED rays: 16/276  |  12 evals  |  `ftol` termination condition is satisfied.
+  Camera 1: position shift = 251.1969 mm
+  Camera 2: position shift = 254.5313 mm
+  Camera 3: position shift = 251.2083 mm
+  Camera 4: position shift = 243.7317 mm
+  [mmBA] rms_before=327.44px rms_after=241.37px nfev=12 max cam shift=254.5mm cam-dist misfit=4.0mm FAILED rays=16
+  [early-out] camera BA left a lost state (16 failed rays) -> joint BA skipped; this iteration will be invalid
+  [mmBA] cloud Z range=[-446.2,22.3]mm particles below glass=94% (glass bottom z=-5.0)
+Multimedia params saved to: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\multimedia_params.json
+Per-camera parameters saved: 4 camera{N}.json files
+
+Alignment to ground truth: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\ground_truth.json
+============================================================
+CALIBRATION vs GROUND TRUTH — ALIGNMENT REPORT
+============================================================
+Ground truth source : JSON file
+Ground truth unit   : mm
+Similarity transform applied (Procrustes)
+  Scale factor : 0.998314
+  RMS error before alignment : 529.2071
+  RMS error after  alignment : 9.8638  [mm]
+
+Per-camera position error (after alignment):
+  Camera            Error
+  ------------------------
+  Cam 1            9.2200  [mm]
+  Cam 2            9.9947  [mm]
+  Cam 3           10.6034  [mm]
+  Cam 4            9.5837  [mm]
+  ------------------------
+  Mean             9.8504  [mm]
+  Max             10.6034  [mm]
+============================================================
+  Alignment report saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_report.txt
+  Comparison plot saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_comparison.png
+  [select] iter=0 misfit=4.00mm reproj=241.37px alignment=9.86mm valid=False (seed_ok=True, ba_engaged=True, chirality=+1, los=max 261.7mm FAIL, front=min 100%, FAILED rays=16)  best so far: reproj=infpx
+  [gt-diag] iter=0 (ground truth, diagnostic only - never used for selection): tilt 30.01 deg | height error +288.1 +258.2 +182.1 +260.4 mm | particles (69): glass frame 144.1 mm, shape 20.83 mm
+  [tolerance] multimedia on -> holding INL_TOL fixed at 10.00 (no tightening)
+
+********** After 1 iteration *******************************************
+RANSAC validation step running with tolerance threshold: 10.00 ...
+RANSAC: 11 samples, 86 inliers out of 86 points
+RANSAC: 4 samples, 83 inliers out of 86 points
+RANSAC: 5 samples, 81 inliers out of 86 points
+RANSAC: 2 samples, 86 inliers out of 86 points
+86 points/frames have survived validations so far
+Filling of missing points is running ...
+Repr. error in proj. space (no fact./fact.) is ...  0.559415 0.534001
+************************************************************
+Number of detected outliers:   0
+About cameras (Id, 2D reprojection error, #inliers):
+CamId    std       mean     #inliers 
+  1      0.29      0.53     86
+  2      0.27      0.50     83
+  3      0.26      0.51     81
+  4      0.30      0.59     86
+***************************************************************
+  [seed] attempt 1: random subset of 69 inliers
+Repr. error in proj. space (no fact./fact.) is ...  0.575481 0.543012
+  [frame] scale=38.31494 [inter-camera distances (shape err 9%)]  mean cam height=406.10 mm  particles below glass=100%
+  [seed-diag] below glass by image radius: inner (25-64 px) 100% (mean depth 175 mm) | middle (67-93 px) 100% (mean depth 189 mm) | outer (95-139 px) 100% (mean depth 174 mm)
+  [seed-diag] clearance needed: current frame 0 mm | line-of-sight frame 0 mm ; line-of-sight glass normal differs from the current one by 41.4 deg (fit residual 1.8 mm)
+[derefract 1] max|delta|=  33.665px  change=     infpx
+[derefract 2] max|delta|=   5.813px  change=  32.980px  reg_rms=    0.00mm
+[derefract 3] max|delta|=   6.045px  change=   0.232px  reg_rms=    0.00mm
+[derefract 4] max|delta|=   6.045px  change=   0.002px  reg_rms=    0.00mm
+Repr. error in proj. space (no fact./fact./BA) is ...  0.644798 0.619621 0.620258
+De-refraction converged in 4 pass(es); frame scale=frozen, seed_ok=True (gatekeeper verdict), boot_frame_ok=True
+**************************************************************
+Refinement by using Bundle Adjustment
+  [seed-intrinsics] cam1 f=421.6 pp=(747.4,404.6) [.rad f=616.4 (-31.6%), pp=(375.0,245.7)] | cam2 f=427.0 pp=(751.0,410.3) [.rad f=611.8 (-30.2%), pp=(369.5,247.6)] | cam3 f=409.4 pp=(762.3,431.6) [.rad f=615.7 (-33.5%), pp=(380.6,234.0)] | cam4 f=435.5 pp=(727.1,421.2) [.rad f=597.0 (-27.1%), pp=(373.9,246.8)]
+  [reEuc] cloud Z range=[-390.2,5.3]mm particles below glass=96% -> BA SHOULD engage
+Multimedia BA: 4 cameras · 69 points · 276 observations
+  Optimising: ['X0', 'Y0', 'Z0', 'omega', 'phi', 'kappa']  |  fix_points=True
+  Inter-camera distance constraint: 6 pairs, weight=40 px/mm
+  RMS before: 303.8939 px  |  cam-dist misfit: 9.27 mm
+  RMS after:  222.7096 px  |  cam-dist misfit: 6.31 mm  |  FAILED rays: 12/276  |  46 evals  |  `ftol` termination condition is satisfied.
+  Camera 1: position shift = 415.1735 mm
+  Camera 2: position shift = 433.0127 mm
+  Camera 3: position shift = 432.3451 mm
+  Camera 4: position shift = 426.9271 mm
+  [mmBA] rms_before=303.89px rms_after=222.71px nfev=46 max cam shift=433.0mm cam-dist misfit=6.3mm FAILED rays=12
+  [early-out] camera BA left a lost state (12 failed rays) -> joint BA skipped; this iteration will be invalid
+  [mmBA] cloud Z range=[-390.2,5.3]mm particles below glass=96% (glass bottom z=-5.0)
+Multimedia params saved to: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\multimedia_params.json
+Per-camera parameters saved: 4 camera{N}.json files
+
+Alignment to ground truth: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\ground_truth.json
+============================================================
+CALIBRATION vs GROUND TRUTH — ALIGNMENT REPORT
+============================================================
+Ground truth source : JSON file
+Ground truth unit   : mm
+Similarity transform applied (Procrustes)
+  Scale factor : 1.000532
+  RMS error before alignment : 779.6316
+  RMS error after  alignment : 16.2811  [mm]
+
+Per-camera position error (after alignment):
+  Camera            Error
+  ------------------------
+  Cam 1           13.5862  [mm]
+  Cam 2           16.6363  [mm]
+  Cam 3           18.8217  [mm]
+  Cam 4           15.6424  [mm]
+  ------------------------
+  Mean            16.1716  [mm]
+  Max             18.8217  [mm]
+============================================================
+  Alignment report saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_report.txt
+  Comparison plot saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_comparison.png
+  [select] iter=1 misfit=6.31mm reproj=222.71px alignment=16.28mm valid=False (seed_ok=True, ba_engaged=True, chirality=+1, los=max 372.2mm FAIL, front=min 0% FAIL, FAILED rays=12)  best so far: reproj=infpx
+  [gt-diag] iter=1 (ground truth, diagnostic only - never used for selection): tilt 15.47 deg | height error +265.9 +268.1 +204.8 +261.2 mm | particles (69): glass frame 455.7 mm, shape 18.47 mm
+  [tolerance] multimedia on -> holding INL_TOL fixed at 10.00 (no tightening)
+
+********** After 2 iteration *******************************************
+RANSAC validation step running with tolerance threshold: 10.00 ...
+RANSAC: 2 samples, 86 inliers out of 86 points
+RANSAC: 5 samples, 83 inliers out of 86 points
+RANSAC: 8 samples, 78 inliers out of 86 points
+RANSAC: 1 samples, 86 inliers out of 86 points
+86 points/frames have survived validations so far
+Filling of missing points is running ...
+Repr. error in proj. space (no fact./fact.) is ...  0.574475 0.534001
+************************************************************
+Number of detected outliers:   0
+About cameras (Id, 2D reprojection error, #inliers):
+CamId    std       mean     #inliers 
+  1      0.29      0.53     86
+  2      0.27      0.50     83
+  3      0.26      0.51     78
+  4      0.30      0.59     86
+***************************************************************
+  [seed] attempt 1: random subset of 69 inliers
+Repr. error in proj. space (no fact./fact.) is ...  0.620841 0.551021
+  [frame] scale=42.92135 [inter-camera distances (shape err 4%)]  mean cam height=406.10 mm  particles below glass=100%
+  [seed-diag] below glass by image radius: inner (19-67 px) 100% (mean depth 195 mm) | middle (69-95 px) 100% (mean depth 206 mm) | outer (96-139 px) 100% (mean depth 208 mm)
+  [seed-diag] clearance needed: current frame 0 mm | line-of-sight frame 0 mm ; line-of-sight glass normal differs from the current one by 19.9 deg (fit residual 0.2 mm)
+[derefract 1] max|delta|=  34.009px  change=     infpx
+[derefract 2] max|delta|=   7.083px  change=  33.218px  reg_rms=    0.00mm
+[derefract 3] max|delta|=   7.583px  change=   0.500px  reg_rms=    0.00mm
+[derefract 4] max|delta|=   7.577px  change=   0.005px  reg_rms=    0.00mm
+Repr. error in proj. space (no fact./fact./BA) is ...  0.731075 0.716169 0.717031
+  [seed] attempt 1/10 rejected: reflected (mirror-image) camera constellation [wrong chirality vs cyclic order]
+RANSAC: 4 samples, 86 inliers out of 86 points
+RANSAC: 2 samples, 86 inliers out of 86 points
+RANSAC: 4 samples, 83 inliers out of 86 points
+RANSAC: 1 samples, 86 inliers out of 86 points
+  [seed] attempt 2: random subset of 69 inliers
+Repr. error in proj. space (no fact./fact.) is ...  0.623045 0.541212
+  [frame] scale=127.12749 [inter-camera distances (shape err 26%)]  mean cam height=406.10 mm  particles below glass=93%
+  [seed-diag] below glass by image radius: inner (19-67 px) 96% (mean depth 436 mm) | middle (68-97 px) 87% (mean depth 356 mm) | outer (99-129 px) 96% (mean depth 435 mm)
+  [seed-diag] clearance needed: current frame 40 mm | line-of-sight frame 65 mm ; line-of-sight glass normal differs from the current one by 29.5 deg (fit residual 20.0 mm)
+[derefract 1] max|delta|=  46.492px  change=     infpx
+[derefract 2] max|delta|=  19.843px  change=  51.327px  reg_rms=    0.00mm
+[derefract 3] max|delta|=  20.984px  change=   2.291px  reg_rms=    0.00mm
+[derefract 4] max|delta|=  21.027px  change=   0.050px  reg_rms=    0.00mm
+[derefract 5] max|delta|=  21.028px  change=   0.002px  reg_rms=    0.00mm
+Repr. error in proj. space (no fact./fact./BA) is ...  0.598949 0.572113 0.572401
+  [seed] attempt 2/10 rejected: only 0% of particles below glass (need >= 90%, 10 mm margin); reflected (mirror-image) camera constellation [wrong chirality vs cyclic order]
+RANSAC: 2 samples, 86 inliers out of 86 points
+RANSAC: 6 samples, 80 inliers out of 86 points
+RANSAC: 2 samples, 86 inliers out of 86 points
+RANSAC: 1 samples, 86 inliers out of 86 points
+  [seed] attempt 3: random subset of 69 inliers
+Repr. error in proj. space (no fact./fact.) is ...  0.599341 0.553278
+  [frame] scale=89.07652 [inter-camera distances (shape err 21%)]  mean cam height=406.10 mm  particles below glass=93%
+  [seed-diag] below glass by image radius: inner (19-64 px) 91% (mean depth 253 mm) | middle (67-93 px) 91% (mean depth 255 mm) | outer (95-139 px) 96% (mean depth 317 mm)
+  [seed-diag] clearance needed: current frame 15 mm | line-of-sight frame 21 mm ; line-of-sight glass normal differs from the current one by 25.5 deg (fit residual 14.6 mm)
+[derefract 1] max|delta|=  34.461px  change=     infpx
+[derefract 2] max|delta|=  15.595px  change=  36.454px  reg_rms=    0.00mm
+[derefract 3] max|delta|=  16.380px  change=   1.290px  reg_rms=    0.00mm
+[derefract 4] max|delta|=  16.399px  change=   0.020px  reg_rms=    0.00mm
+[derefract 5] max|delta|=  16.400px  change=   0.000px  reg_rms=    0.00mm
+Repr. error in proj. space (no fact./fact./BA) is ...  1.028826 1.045850 1.045850
+  [seed] attempt 3/10 rejected: only 38% of particles below glass (need >= 90%, 10 mm margin); reflected (mirror-image) camera constellation [wrong chirality vs cyclic order]
+RANSAC: 3 samples, 84 inliers out of 86 points
+RANSAC: 3 samples, 84 inliers out of 86 points
+RANSAC: 4 samples, 86 inliers out of 86 points
+RANSAC: 2 samples, 85 inliers out of 86 points
+  [seed] attempt 4: random subset of 67 inliers
+Repr. error in proj. space (no fact./fact.) is ...  0.573531 0.528324
+  [frame] scale=23.05824 [inter-camera distances (shape err 14%)]  mean cam height=406.10 mm  particles below glass=100%
+  [seed-diag] below glass by image radius: inner (19-69 px) 100% (mean depth 119 mm) | middle (72-99 px) 100% (mean depth 122 mm) | outer (101-139 px) 100% (mean depth 125 mm)
+  [seed-diag] clearance needed: current frame 0 mm | line-of-sight frame 37 mm ; line-of-sight glass normal differs from the current one by 67.3 deg (fit residual 9.2 mm)
+[derefract 1] max|delta|=  33.949px  change=     infpx
+[derefract 2] max|delta|=   2.923px  change=  33.665px  reg_rms=    0.00mm
+[derefract 3] max|delta|=   3.001px  change=   0.132px  reg_rms=    0.00mm
+[derefract 4] max|delta|=   3.000px  change=   0.001px  reg_rms=    0.00mm
+Repr. error in proj. space (no fact./fact./BA) is ...  0.554000 0.525963 0.525963
+  [seed] accepted on attempt 4/10 (re-euclidized cloud: 100% below glass)
+De-refraction converged in 4 pass(es); frame scale=frozen, seed_ok=True (gatekeeper verdict), boot_frame_ok=True
+**************************************************************
+Refinement by using Bundle Adjustment
+  [seed-intrinsics] cam1 f=916.1 pp=(332.6,902.3) [.rad f=616.4 (+48.6%), pp=(375.0,245.7)] | cam2 f=1425.8 pp=(441.8,663.8) [.rad f=611.8 (+133.0%), pp=(369.5,247.6)] | cam3 f=1386.7 pp=(592.4,131.7) [.rad f=615.7 (+125.2%), pp=(380.6,234.0)] | cam4 f=870.1 pp=(559.6,802.5) [.rad f=597.0 (+45.7%), pp=(373.9,246.8)]
+  [reEuc] cloud Z range=[-131.0,-18.7]mm particles below glass=100% -> BA SHOULD engage
+Multimedia BA: 4 cameras · 67 points · 268 observations
+  Optimising: ['X0', 'Y0', 'Z0', 'omega', 'phi', 'kappa']  |  fix_points=True
+  Inter-camera distance constraint: 6 pairs, weight=40 px/mm
+  RMS before: 504.4265 px  |  cam-dist misfit: 28.64 mm
+  RMS after:  16.3432 px  |  cam-dist misfit: 3.92 mm  |  31 evals  |  `ftol` termination condition is satisfied.
+  Camera 1: position shift = 196.0311 mm
+  Camera 2: position shift = 253.2898 mm
+  Camera 3: position shift = 252.1389 mm
+  Camera 4: position shift = 140.4529 mm
+  [mmBA] rms_before=504.43px rms_after=16.34px nfev=31 max cam shift=253.3mm cam-dist misfit=3.9mm
+Multimedia BA: 4 cameras · 67 points · 268 observations
+  Optimising: ['X0', 'Y0', 'Z0', 'omega', 'phi', 'kappa']  |  fix_points=False
+  Inter-camera distance constraint: 6 pairs, weight=40 px/mm
+  RMS before: 16.3432 px  |  cam-dist misfit: 3.92 mm
+  RMS after:  0.4430 px  |  cam-dist misfit: 0.03 mm  |  39 evals  |  `xtol` termination condition is satisfied.
+  Camera 1: position shift = 235.7962 mm
+  Camera 2: position shift = 184.7539 mm
+  Camera 3: position shift = 211.9438 mm
+  Camera 4: position shift = 230.0861 mm
+  [jointBA] rms_before=16.34px rms_after=0.44px nfev=39 max cam shift=235.8mm cam-dist misfit=0.0mm
+  [gt-diag] iter=2 central particles, before the handover (ground truth, diagnostic only - never used for selection): tilt 12.36 deg | height error +18.5 +20.8 -8.1 -5.5 mm | particles (67): glass frame 138.1 mm, shape 4.44 mm
+  [all-particles] round 1: 67 -> 388 particles (added 321, 12 still do not fit; seed used 67 central particles); cameras-held refinement 173.71 -> 173.21 px
+Multimedia BA: 4 cameras · 388 points · 1552 observations
+  Optimising: ['X0', 'Y0', 'Z0', 'omega', 'phi', 'kappa']  |  fix_points=False
+  Inter-camera distance constraint: 6 pairs, weight=40 px/mm
+  RMS before: 0.6262 px  |  cam-dist misfit: 0.03 mm
+  RMS after:  0.5918 px  |  cam-dist misfit: 0.28 mm  |  8 evals  |  `xtol` termination condition is satisfied.
+  Camera 1: position shift = 0.3559 mm
+  Camera 2: position shift = 0.1536 mm
+  Camera 3: position shift = 0.1445 mm
+  Camera 4: position shift = 0.3312 mm
+  [jointBA round 1] rms_before=0.63px rms_after=0.59px nfev=8 max cam shift=0.4mm cam-dist misfit=0.3mm
+  [all-particles] round 2: none of the 12 remaining particles fits the current cameras -> handover complete
+  [mmBA] cloud Z range=[-409.8,-5.0]mm particles below glass=100% (glass bottom z=-5.0)
+Multimedia params saved to: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\multimedia_params.json
+Per-camera parameters saved: 4 camera{N}.json files
+
+Alignment to ground truth: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\ground_truth.json
+============================================================
+CALIBRATION vs GROUND TRUTH — ALIGNMENT REPORT
+============================================================
+Ground truth source : JSON file
+Ground truth unit   : mm
+Similarity transform applied (Procrustes)
+  Scale factor : 1.000289
+  RMS error before alignment : 480.0222
+  RMS error after  alignment : 0.2700  [mm]
+
+Per-camera position error (after alignment):
+  Camera            Error
+  ------------------------
+  Cam 1            0.3624  [mm]
+  Cam 2            0.1729  [mm]
+  Cam 3            0.1409  [mm]
+  Cam 4            0.3325  [mm]
+  ------------------------
+  Mean             0.2522  [mm]
+  Max              0.3624  [mm]
+============================================================
+  Alignment report saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_report.txt
+  Comparison plot saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_comparison.png
+  [select] iter=2 misfit=0.28mm reproj=0.59px alignment=0.27mm valid=True (seed_ok=True, ba_engaged=True, chirality=+1, los=max 8.6mm, front=min 100%)  best so far: reproj=infpx
+  [gt-diag] iter=2 (ground truth, diagnostic only - never used for selection): tilt 12.36 deg | height error +18.2 +20.9 -8.2 -5.3 mm | particles (388): glass frame 145.7 mm, shape 7.98 mm
+  [early-stop] iteration 2 meets thresholds (misfit 0.28 < 4.0 mm, reproj 0.59 < 15.0 px) -> stopping the main loop and proceeding to the polish pass.
+
+Calibration completed after 3 iteration(s)
+BEST result by CAMERA-DISTANCE MISFIT (in-situ, misfit-dominant with reprojection tie-break): iteration 2 with misfit=0.28mm reproj=0.59px  ->  ground-truth alignment=0.27mm (returned).
+  (Selection used only in-situ metrics — misfit then reprojection, no ground truth — to mirror deployment.)
+
+Alignment to ground truth: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\ground_truth.json
+============================================================
+CALIBRATION vs GROUND TRUTH — ALIGNMENT REPORT
+============================================================
+Ground truth source : JSON file
+Ground truth unit   : mm
+Similarity transform applied (Procrustes)
+  Scale factor : 1.000289
+  RMS error before alignment : 480.0222
+  RMS error after  alignment : 0.2700  [mm]
+
+Per-camera position error (after alignment):
+  Camera            Error
+  ------------------------
+  Cam 1            0.3624  [mm]
+  Cam 2            0.1729  [mm]
+  Cam 3            0.1409  [mm]
+  Cam 4            0.3325  [mm]
+  ------------------------
+  Mean             0.2522  [mm]
+  Max              0.3624  [mm]
+============================================================
+  Alignment report saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_report.txt
+  Comparison plot saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_comparison.png
+************************************************************
+POLISH PASS (final tight refinement from the best solution; starting misfit=0.28mm reproj=0.59px alignment=0.27mm)
+Multimedia BA: 4 cameras · 388 points · 1552 observations
+  Optimising: ['X0', 'Y0', 'Z0', 'omega', 'phi', 'kappa']  |  fix_points=False
+  Inter-camera distance constraint: 6 pairs, weight=40 px/mm
+  RMS before: 0.5918 px  |  cam-dist misfit: 0.28 mm
+  RMS after:  0.3948 px  |  cam-dist misfit: 0.02 mm  |  89 evals  |  `ftol` termination condition is satisfied.
+  Camera 1: position shift = 148.2369 mm
+  Camera 2: position shift = 144.3332 mm
+  Camera 3: position shift = 152.2020 mm
+  Camera 4: position shift = 115.1049 mm
+
+Alignment to ground truth: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\ground_truth.json
+============================================================
+CALIBRATION vs GROUND TRUTH — ALIGNMENT REPORT
+============================================================
+Ground truth source : JSON file
+Ground truth unit   : mm
+Similarity transform applied (Procrustes)
+  Scale factor : 1.000002
+  RMS error before alignment : 563.3462
+  RMS error after  alignment : 0.0363  [mm]
+
+Per-camera position error (after alignment):
+  Camera            Error
+  ------------------------
+  Cam 1            0.0240  [mm]
+  Cam 2            0.0399  [mm]
+  Cam 3            0.0427  [mm]
+  Cam 4            0.0356  [mm]
+  ------------------------
+  Mean             0.0355  [mm]
+  Max              0.0427  [mm]
+============================================================
+  Alignment report saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_report.txt
+  Comparison plot saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_comparison.png
+  [polish] joint: reproj=0.395px misfit=0.02mm alignment=0.04mm
+  [polish] chirality of polished cameras: +1 (ok)
+
+Alignment to ground truth: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\ground_truth.json
+============================================================
+CALIBRATION vs GROUND TRUTH — ALIGNMENT REPORT
+============================================================
+Ground truth source : JSON file
+Ground truth unit   : mm
+Similarity transform applied (Procrustes)
+  Scale factor : 1.000002
+  RMS error before alignment : 563.3462
+  RMS error after  alignment : 0.0363  [mm]
+
+Per-camera position error (after alignment):
+  Camera            Error
+  ------------------------
+  Cam 1            0.0240  [mm]
+  Cam 2            0.0399  [mm]
+  Cam 3            0.0427  [mm]
+  Cam 4            0.0356  [mm]
+  ------------------------
+  Mean             0.0355  [mm]
+  Max              0.0427  [mm]
+============================================================
+  Alignment report saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_report.txt
+  Comparison plot saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_comparison.png
+  [polish] ACCEPTED: misfit 0.28 -> 0.02 mm, reproj 0.59 -> 0.395 px, alignment 0.27 -> 0.04 mm (outputs re-written from the polished solution at the end)
+************************************************************
+====================  GROUND-TRUTH DIAGNOSTICS  ====================
+  (ground truth is used for these numbers only; the calibration never sees it)
+  SHAPE ONLY  (similarity fit: free rotation, translation, scale)
+    cameras   : RMS    0.036 mm
+    particles : RMS    1.364 mm   (median 0.974, 90th pct 2.073 mm)
+  GLASS FRAME (only horizontal shift + rotation about the vertical allowed)
+    cameras   : RMS    4.551 mm   | height error: cam1 -4.9  cam2 -5.3  cam3 -4.1  cam4 -3.7 mm
+    rig tilt relative to the glass : 0.50 deg
+    camera pointing error          : cam1 0.52  cam2 0.51  cam3 0.48  cam4 0.49 deg
+    particles : RMS    5.872 mm   (median 5.689, 90th pct 7.258 mm)  | mean depth error -2.9 mm
+=====================================================================
+************************************************************
+FINAL OUTPUTS for the returned solution (iteration 2, polished):
+2D reprojection error (multimedia model)
+All points: mean  0.49 pixels, std is 0.27  |  RMS per axis 0.395 px (same definition as the BA reproj)
+Reprojection error plots saved to:
+  C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\reprerrors.png
+  C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\reprerrors_bars.png
+  [los] camera-glass line of sight (in-situ, hand-measured vs recovered): cam1 481.7 vs 477.9 mm (-3.8)  cam2 450.0 vs 446.0 mm (-4.1)  cam3 474.6 vs 471.0 mm (-3.6)  cam4 343.7 vs 340.2 mm (-3.5)  -> OK (tolerance ±20 mm)
+Multimedia params saved to: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\multimedia_params.json
+Per-camera parameters saved: 4 camera{N}.json files
+
+Alignment to ground truth: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\ground_truth.json
+============================================================
+CALIBRATION vs GROUND TRUTH — ALIGNMENT REPORT
+============================================================
+Ground truth source : JSON file
+Ground truth unit   : mm
+Similarity transform applied (Procrustes)
+  Scale factor : 1.000002
+  RMS error before alignment : 563.3462
+  RMS error after  alignment : 0.0363  [mm]
+
+Per-camera position error (after alignment):
+  Camera            Error
+  ------------------------
+  Cam 1            0.0240  [mm]
+  Cam 2            0.0399  [mm]
+  Cam 3            0.0427  [mm]
+  Cam 4            0.0356  [mm]
+  ------------------------
+  Mean             0.0355  [mm]
+  Max              0.0427  [mm]
+============================================================
+  Alignment report saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_report.txt
+  Comparison plot saved: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\alignment_comparison.png
+  Correspondences (points4cal*.dat) saved for the returned solution.
+  Reprojection-history plot saved to: C:\Users\User\PycharmProjects\Muticameracalb\TestSystem\rig\caldata_refracted_wide400_r07s2\reproj_history.png
+
+RUN VERDICT: CONVERGED — calibration usable
+
+====================  TIMING  ====================
+  Setup (config + data load)   :     0.05 s
+  Global iteration 0           :    30.51 s
+  Global iteration 1           :    59.67 s
+  Global iteration 2           :   189.58 s
+  All iterations (subtotal)    :   279.76 s   [93.25 s/iter avg]
+  Polish pass                  :   716.87 s
+  --------------------------------------------
+  TOTAL RUNTIME                :  1001.45 s   (16.69 min)
+  -- by stage (exclusive; nested stages not double-counted) --
+  polish: BA: joint                    :    713.3 s   71.2%  (1 call)
+  BA: cameras                          :     92.0 s    9.2%  (3 calls)
+  BA: joint                            :     81.9 s    8.2%  (2 calls)
+  BA: cloud re-triangulation           :     46.5 s    4.6%  (2 calls)
+  projective factorisation             :     35.7 s    3.6%  (17 calls)
+  LUT builds                           :     17.3 s    1.7%  (16 calls)
+  alignment report + plots             :      6.1 s    0.6%  (4 calls)
+  polish: alignment report + plots     :      3.6 s    0.4%  (3 calls)
+  seed search: de-refraction           :      0.3 s    0.0%  (7 calls)
+  metric upgrade (euclidize)           :      0.1 s    0.0%  (17 calls)
+  RANSAC (findinl)                     :      0.1 s    0.0%  (7 calls)
+  pinhole reprojection                 :      0.0 s    0.0%  (12 calls)
+  other (not instrumented)             :      4.5 s    0.4%
+==================================================

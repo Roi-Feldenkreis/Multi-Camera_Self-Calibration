@@ -14,3 +14,8 @@ config_paths_before_*.txt
 # one-off helper files
 /_*.bat
 /_*.txt
+
+ GUI exe build (PyInstaller)
+/build/
+/dist/
+/build_log.txt

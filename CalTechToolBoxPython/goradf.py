@@ -6,7 +6,7 @@ from CalTechToolBoxPython.go_calib_optim_iter import go_calib_optim_iter
 from CalTechToolBoxPython.visualize_distortions import visualize_distortions
 
 
-def goradf(config, par2estimate, INL_TOL, verbose=True):
+def goradf(config, par2estimate, INL_TOL, verbose=True, rad_suffix='.rad'):
     """
     Top-level driver for per-camera non-linear intrinsic calibration.
 
@@ -72,6 +72,7 @@ def goradf(config, par2estimate, INL_TOL, verbose=True):
         'results': {},
         'KK_list': {},
         'kc_list': {},
+        'failed': {},      # camera index -> reason the estimate was rejected
     }
 
     idxcams = config.cameras_2_use
@@ -114,16 +115,37 @@ def goradf(config, par2estimate, INL_TOL, verbose=True):
 
         # ---- Step 3: Validate — fall back to safe defaults if failed - #
 
-        if param_has_nan or np.any(err_std > 2 * INL_TOL):
-            log(f"\nWARNING: Calibration failed for camera {i} "
-                f"(err_std={err_std}, INL_TOL={INL_TOL}). "
-                f"Inserting null/default camera model.")
-            # Safe default: 700px focal length, 320x240 principal point
-            KK = np.array([[700., 0., 320.],
-                           [0., 700., 240.],
-                           [0.,   0.,   1.]])
+        # MATLAB test: NaN parameters or a fit worse than 2*INL_TOL. Two further
+        # checks keep an unusable model out of the .rad file: the focal lengths
+        # must be positive with a sane aspect ratio, and the radial model must be
+        # monotonic over the whole image (otherwise it folds and cannot be undone).
+        reason = None
+        if param_has_nan or not np.all(np.isfinite(err_std)):
+            reason = 'NaN in the solution'
+        elif np.any(err_std > 2 * INL_TOL):
+            reason = f'fit error {np.round(err_std, 2)} px > 2*INL_TOL ({2 * INL_TOL:.2f} px)'
+        elif not (KK[0, 0] > 0 and KK[1, 1] > 0 and 0.5 < KK[0, 0] / KK[1, 1] < 2.0):
+            reason = f'implausible focal lengths ({KK[0, 0]:.1f}, {KK[1, 1]:.1f})'
+        else:
+            r_max = np.hypot(max(KK[0, 2], nx - KK[0, 2]) / KK[0, 0],
+                             max(KK[1, 2], ny - KK[1, 2]) / KK[1, 1])
+            rr = np.linspace(0.0, r_max, 200) ** 2
+            slope = 1 + 3 * kc[0] * rr + 5 * kc[1] * rr ** 2 + 7 * kc[4] * rr ** 3
+            if np.any(slope <= 0.05):
+                reason = (f'radial model not invertible inside the image '
+                          f'(kc1={kc[0]:.3g}, fc={KK[0, 0]:.1f})')
+        if reason is not None:
+            log(f"\nWARNING: Calibration rejected for camera {i}: {reason}. "
+                f"Inserting a distortion-free camera model.")
+            # Distortion-free default built from THIS sensor (the MATLAB default of
+            # f=700, c=(320,240) assumes a 640x480 image and is wrong elsewhere).
+            f0 = (nx / 2.0) / np.tan(np.pi * initFOV / 360.0)
+            KK = np.array([[f0, 0., (nx - 1) / 2.0],
+                           [0., f0, (ny - 1) / 2.0],
+                           [0., 0., 1.]])
             kc = np.zeros(5)
             selfcalib['goradproblem'] = 1
+            selfcalib['failed'][i] = reason
         else:
             # ---- Step 4: Save distortion visualisation --- #
 
@@ -145,7 +167,7 @@ def goradf(config, par2estimate, INL_TOL, verbose=True):
 
         # ---- Step 5: Write BlueC config file ------------------------- #
 
-        outputfile = os.path.join(config.data_path, f"{config.basename}{i}.rad")
+        outputfile = os.path.join(config.data_path, f"{config.basename}{i}{rad_suffix}")
         log(f"\nExport of intrinsic calibration data to: {outputfile}")
         _write_bluec_config(outputfile, KK, kc)
         log(f"Written: {outputfile}")
@@ -153,6 +175,7 @@ def goradf(config, par2estimate, INL_TOL, verbose=True):
         selfcalib['results'][i] = results
         selfcalib['KK_list'][i] = KK
         selfcalib['kc_list'][i] = kc[:4]   # BlueC uses only 4 coefficients
+        selfcalib.setdefault('kc5_list', {})[i] = np.asarray(kc, float).copy()
 
     return selfcalib
 
