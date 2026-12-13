@@ -18,4 +18,4 @@ config_paths_before_*.txt
  GUI exe build (PyInstaller)
 /build/
 /dist/
-/build_log.txt
+/build_log.txtcalibration_log.txt
